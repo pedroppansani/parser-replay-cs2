@@ -76,7 +76,7 @@ def test_o_exemplo_do_pedro_aplicado_vira_um_lote_e_um_desfazer_volta_tudo(conte
     _sem_arremesso_real(pg)
     linhas = pg.locator("#pr-cmd-entendi li").all_inner_texts()
     assert linhas[0].startswith("TR 2 · Molotov em Caverna · aos 1:20") and linhas[1].startswith("TR 2 · correndo até TV · depois")
-    assert "chega não antes de" in linhas[1] and "estimado" in linhas[1]                  # o tempo de corrida é estimado e a tela diz
+    assert "chega por volta de" in linhas[1] and "estimado pelo caminho" in linhas[1]     # o tempo de corrida é estimado pelo caminho (PC2) e a tela diz
     assert "Sem arremesso real: a granada sai de onde o jogador está" in pg.inner_text("#pr-cmd-origem")           # escolhido "sem arremesso real": dito, sem prometer o real
     assert pg.is_enabled("#pr-cmd-aplicar")
     pg.click("#pr-cmd-aplicar")

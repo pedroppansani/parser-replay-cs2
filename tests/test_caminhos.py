@@ -195,12 +195,14 @@ def test_sem_ponto_perto_de_nada_nao_ha_caminho():
     assert g.caminho((90000.0, 90000.0, 0.0), (0.0, 0.0, -150.0)) is None      # fora do mapa: sem célula nem área; o plano volta para a reta "estimado: linha reta"
 
 
-def test_nenhuma_pagina_pede_o_grafo_ainda_e_o_build_so_entrega_o_dado(tmp_path):
+def test_so_a_prancheta_pede_o_grafo_e_o_build_so_entrega_o_dado(tmp_path):
     from scripts.build_caminhos import ARQUIVO_DO_MODULO, escreve
     from scripts.build_tactics_page import build_html as build_prancheta
     from scripts.build_web_page import build_html
-    for html in (build_prancheta("de_mirage", biblioteca_externa=True, plano_externo=True, leitor_externo=True), build_html("match_43")):
-        assert "caminhos/" not in html and "caminho.js" not in html and "__recebeCaminhos" not in html
+    prancheta = build_prancheta("de_mirage", biblioteca_externa=True, plano_externo=True, leitor_externo=True)      # PC2: a prancheta pede o arquivo do mapa e o módulo (a aba Comandos os carrega), sem o grafo embutido
+    assert "caminhos/de_mirage.js" in prancheta and "comandos/caminho.js" in prancheta and '"nc":' not in prancheta
+    html = build_html("match_43")      # o Reescrever só pede na PC3
+    assert "caminhos/" not in html and "caminho.js" not in html and "__recebeCaminhos" not in html
     escritos = escreve(tmp_path)
     assert ARQUIVO_DO_MODULO in escritos and len([e for e in escritos if e.startswith("caminhos/")]) == len(MAPAS)
     texto = (tmp_path / "caminhos" / "de_mirage.js").read_text(encoding="utf-8")
