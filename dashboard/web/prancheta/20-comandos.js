@@ -5,7 +5,14 @@
      Tempo de corrida: ESTIMADO (linha reta e a velocidade medida, a mesma conta do traçado), dito na tela; o do corpus entra na C3. Troca de andar não é
      estimada: pergunta a chegada, em vez de usar a linha reta (decisão 64).
      --------------------------------------------------------------------- */
-  var Cmd = { leitura: null, falta: null, mensagem: "", textoVisto: "", verMapa: false };
+  var Cmd = { leitura: null, falta: null, mensagem: "", textoVisto: "", verMapa: false, tracos: [], sigTracos: "[]" };
+  /** O traço do plano (PC2) vai ao mapa só quando muda (o canvas não refaz a cada desenho do cartão). */
+  function cmdPoeTracos(t) {
+    var sig = JSON.stringify(t || []);
+    if (sig === Cmd.sigTracos) return;
+    Cmd.sigTracos = sig; Cmd.tracos = t || [];
+    if (typeof cv !== "undefined" && cv && typeof temQuadro === "function" && temQuadro()) desenha();
+  }
   var LADO_DA_FRASE = { tr: "t", ct: "ct" };
 
   function cmdFmt(tpl, v) { return String(tpl || "").replace(/\{(\w+)\}/g, function (_, k) { return v && v[k] != null ? v[k] : ""; }); }
@@ -67,6 +74,7 @@
       // faixa que cabe num segundo só: "entre 1:24 e 1:24" não diz nada, então a frase vem sem o "entre"
       return cmdT((c.fonte === "pontos" ? "chegada_real_pontos" : "chegada_real_areas") + (h1 === h2 ? "_unico" : ""), { h1: h1, h2: h2, h: cmdDoRelogio(c.t), d: Math.round(c.duracao), n: c.casos, p: c.partidas });
     }
+    if (c.fonte === "caminho") return cmdT("chegada_caminho", { h: cmdDoRelogio(c.t) });      // PC2: o comprimento do caminho pelo mapa
     return cmdT("chegada_piso", { h: cmdDoRelogio(c.t) });
   }
 
@@ -86,7 +94,7 @@
   }
   /** Abrir a aba pela primeira vez busca os tempos. Sem arquivo (a página gerada sozinha, nos testes) a tabela já vem no cfg; sem tabela, só estimado. */
   function cmdAbriuAba() {
-    cmdCarregaPlano();
+    cmdCarregaPlano(); cmdCarregaCaminhos();
     if (Tempos.estado !== "inicial") return;
     (cfg.comandos.areas || []).forEach(function (a) { Tempos.areaDoTexto[a.texto] = a.nome; });
     if (cfg.comandos.tempos) { Tempos.estado = "pronta"; cmdIndiceDosTempos(cfg.comandos.tempos); return; }
@@ -98,13 +106,34 @@
     document.body.appendChild(sc);
   }
 
+  /* ---------- o caminho pelo mapa (PC2, decisão 70): o grafo do mapa (`caminhos/<mapa>.js`) e a busca (`comandos/caminho.js`) chegam por arquivo, só quando a aba abre, como os tempos;
+     a página gerada sozinha os traz embutidos. Sem o dado (mapa sem malha, falha de rede) o plano usa a linha reta, como antes, e o cartão diz. ---------- */
+  var Caminhos = { estado: "inicial", mod: null };
+  function cmdCaminhosChegaram(d) {
+    if (typeof CaminhoDosMapas === "undefined") { Caminhos.estado = "erro"; return; }
+    Caminhos.mod = CaminhoDosMapas.cria(d); Caminhos.estado = "pronta";
+    var cr = $("pr-credito"); if (cr) { cr.textContent = cmdT("credito_caminhos"); cr.hidden = false; }      // o crédito da malha do jogo, onde o caminho aparece (decisão 69)
+    if ($("pr-cmd-resultado")) cmdDesenha();
+  }
+  function cmdCarregaCaminhos() {
+    if (Caminhos.estado !== "inicial") return;
+    var c = cfg.comandos;
+    if (c.caminhos) { cmdCaminhosChegaram(c.caminhos); return; }
+    if (!c.caminhos_arquivo) { Caminhos.estado = "pronta"; return; }      // o mapa não tem grafo: linha reta
+    Caminhos.estado = "carregando";
+    window.__recebeCaminhos = cmdCaminhosChegaram;
+    var falhou = function () { Caminhos.estado = "erro"; if ($("pr-cmd-resultado")) cmdDesenha(); };
+    var poe = function (src, depois) { var sc = document.createElement("script"); sc.src = src; sc.onload = depois; sc.onerror = falhou; document.body.appendChild(sc); };
+    if (typeof CaminhoDosMapas === "undefined") poe(c.caminho_modulo, function () { poe(c.caminhos_arquivo); }); else poe(c.caminhos_arquivo);
+  }
+
   /* ---------- o plano, o tempo real e a busca da granada real (CR1a): moram em `comandos/plano.js` (puro; o Reescrever vai usar o mesmo), carregado só quando a aba abre ----------
      Aqui ficam o "mundo" que o módulo recebe (o estado da tática, o relógio, as peças, os textos) e os nomes de sempre (`cmdPlano`, `cmdBuscaReal`...), agora finos. */
   var PlanoArq = { estado: "inicial", mod: null };
   function cmdMundo() {
     return {
       S: function () { return S; }, cfg: function () { return cfg; }, M3: function () { return M3; }, ANDARES: function () { return ANDARES; }, CENTRO: function () { return CENTRO; },
-      Tempos: Tempos, t: cmdT, doRelogio: cmdDoRelogio, peca: cmdPeca, nomeDoAlvo: cmdNomeDoAlvo, ladoEscrito: cmdLadoEscrito,
+      Tempos: Tempos, caminhos: function () { return Caminhos.mod; }, t: cmdT, doRelogio: cmdDoRelogio, peca: cmdPeca, nomeDoAlvo: cmdNomeDoAlvo, ladoEscrito: cmdLadoEscrito,
       velocidade: velocidade, funcaoDe: funcaoDe, lugarExibido: lugarExibido, nivelDoZ: nivelDoZ, quadroNoTempo: quadroNoTempo, baseReal: baseReal, cortaReal: cortaReal,
       ancoraReal: ancoraReal, novoId: novoId, marcoQueContem: marcoQueContem,
       agora: function () { return Math.max(0, S.t || 0); },      // "desde agora": o marcador do tempo da prancheta
@@ -133,7 +162,7 @@
       document.body.appendChild(sc);
     });
   }
-  var PLANO_SEM_MODULO = function () { return { ops: [], chegadas: {}, problemas: [], avisos: [], falta: null, granadas: {}, inicios: {}, cortados: {}, pergunta: null, espera: true }; };
+  var PLANO_SEM_MODULO = function () { return { ops: [], chegadas: {}, problemas: [], avisos: [], falta: null, granadas: {}, inicios: {}, cortados: {}, pergunta: null, espera: true, tracos: [] }; };
   function cmdPlano(leitura) { var m = cmdModulo(); return m ? m.plano(leitura) : PLANO_SEM_MODULO(); }
   function cmdBuscaReal(arma, alvo, lado, ini) { var m = cmdModulo(); return m ? m.buscaReal(arma, alvo, lado, ini) : { estado: "carregando", grupos: [], mesmo: 0, outro: 0 }; }
   function cmdEstadoDaBiblioteca() { var m = cmdModulo(); return m ? m.estadoDaBiblioteca() : "carregando"; }
@@ -156,7 +185,7 @@
   function cmdAtualiza() {
     cmdNotaDoRound();
     // o "Aplicado…" vale até a tática mudar de novo (desfazer, outra edição): depois disso ele mentiria
-    if (Cmd.mensagem && Cmd.aplicadoEm != null && S.doc && S.doc.operacoes.length !== Cmd.aplicadoEm) { Cmd.mensagem = ""; Cmd.aplicadoEm = null; cmdChave = ""; if ($("pr-cmd-resultado")) cmdDesenha(); }
+    if (Cmd.mensagem && Cmd.aplicadoEm != null && S.doc && S.doc.operacoes.length !== Cmd.aplicadoEm) { Cmd.mensagem = ""; Cmd.aplicadoEm = null; cmdChave = ""; cmdPoeTracos([]); if ($("pr-cmd-resultado")) cmdDesenha(); }
     if (!Cmd.leitura || !$("pr-cmd-resultado")) return;
     var chave = S.doc ? S.doc.operacoes.length + ":" + Object.keys(S.estado.pecas).join() + ":" + cmdEstadoDaBiblioteca() : "";
     if (chave === cmdChave) return;
@@ -169,7 +198,7 @@
   function cmdEntende() {
     var area = $("pr-cmd-texto"), texto = area.value.trim();
     if (typeof LeitorDeComandos === "undefined") { Cmd.entendePendente = !!texto; cmdDesenha(); return; }      // o leitor ainda está chegando (P2b): o cartão diz "carregando" e entende quando ele chega
-    Cmd.mensagem = ""; Cmd.falta = null; Cmd.textoVisto = texto; Cmd.verMapa = false;
+    Cmd.mensagem = ""; Cmd.falta = null; Cmd.textoVisto = texto; Cmd.verMapa = false; cmdPoeTracos([]);
     Cmd.leitura = texto ? LeitorDeComandos.le(texto, cmdContexto()) : null;
     cmdChave = S.doc ? S.doc.operacoes.length + ":" + Object.keys(S.estado.pecas).join() + ":" + cmdEstadoDaBiblioteca() : "";
     cmdDesenha(); cmdFoco();
@@ -180,6 +209,7 @@
     var plano = cmdPlano(l);
     if (plano.falta || plano.pergunta || plano.espera || plano.problemas.length || !plano.ops.length) { cmdDesenha(); return; }
     emiteLote(plano.ops);
+    cmdPoeTracos(plano.tracos);      // o traço fica no mapa depois do Aplicar, até a tática mudar de novo ou outro comando ser entendido
     Cmd.aplicadoEm = S.doc.operacoes.length;
     Cmd.mensagem = cmdT("ok_aplicado", { n: plano.ops.length }); Cmd.leitura = null; $("pr-cmd-texto").value = ""; Cmd.textoVisto = ""; Cmd.verMapa = true;
     cmdDesenha();
@@ -195,7 +225,7 @@
   function cmdBotaoVerMapa() {
     return el("button", { type: "button", class: "pr-cmd-ver-mapa", id: "pr-cmd-ver-mapa", texto: cmdT("ui_ver_mapa"), onclick: cmdVerNoMapa });
   }
-  function cmdCorrige() { Cmd.leitura = null; Cmd.falta = null; Cmd.mensagem = ""; Cmd.verMapa = false; cmdDesenha(); var a = $("pr-cmd-texto"); a.focus(); a.select(); }
+  function cmdCorrige() { Cmd.leitura = null; Cmd.falta = null; Cmd.mensagem = ""; Cmd.verMapa = false; cmdPoeTracos([]); cmdDesenha(); var a = $("pr-cmd-texto"); a.focus(); a.select(); }
   function cmdResponde(indice, valor) {
     LeitorDeComandos.responde(Cmd.leitura, indice, valor, cmdContexto());
     cmdDesenha(); cmdFoco();
@@ -243,6 +273,7 @@
     }
     var pronta = !l.perguntas.length && !l.naoEntendido.length;
     if (pronta) { plano = cmdPlano(l); if (plano.falta) Cmd.falta = plano.falta; else Cmd.falta = null; }
+    cmdPoeTracos(plano && !plano.espera ? plano.tracos : []);
     var lista = el("ol", { class: "pr-cmd-entendi", id: "pr-cmd-entendi" });
     l.acoes.forEach(function (ac) { lista.appendChild(el("li", { texto: cmdLinha(ac, plano) })); });
     raiz.appendChild(el("h3", { class: "pr-cmd-sub", texto: cmdT("ui_entendi") }));
@@ -293,7 +324,7 @@
       }));
       raiz.appendChild(b2);
     } else if (plano && plano.pergunta) {
-      var q = plano.pergunta, textoQ = q.tipo === "tarde" ? cmdT("pergunta_granada_tarde", q) : cmdT("pergunta_granada_longe", q);
+      var q = plano.pergunta, textoQ = q.tipo === "tarde" ? cmdT(q.via === "caminho" ? "pergunta_granada_tarde_caminho" : "pergunta_granada_tarde", q) : cmdT("pergunta_granada_longe", q);
       var b3 = el("div", { class: "pr-cmd-pergunta", id: "pr-cmd-pergunta-granada", role: "group", "aria-label": textoQ }, [el("p", { class: "pr-cmd-pergunta-texto", texto: textoQ })]);
       var ops3 = el("div", { class: "linha pr-cmd-opcoes" });
       var botoes = [];
@@ -308,12 +339,14 @@
     }
     if (PlanoArq.estado === "carregando") raiz.appendChild(el("p", { class: "pr-cmd-aviso", id: "pr-cmd-carregando-plano", role: "status", texto: cmdT("ui_carregando_plano") }));
     if (PlanoArq.estado === "erro") raiz.appendChild(el("p", { class: "pr-cmd-erro", id: "pr-cmd-sem-plano", role: "alert", texto: cmdT("aviso_plano_falhou") }));
+    if (Caminhos.estado === "carregando") raiz.appendChild(el("p", { class: "pr-cmd-aviso", id: "pr-cmd-carregando-caminhos", role: "status", texto: cmdT("ui_carregando_caminhos") }));
+    if (Caminhos.estado === "erro") raiz.appendChild(el("p", { class: "pr-cmd-aviso", id: "pr-cmd-sem-caminhos", texto: cmdT("aviso_caminhos_falhou") }));
     if (Tempos.estado === "carregando") raiz.appendChild(el("p", { class: "pr-cmd-aviso", id: "pr-cmd-carregando", role: "status", texto: cmdT("ui_carregando_tempos") }));
     if (Tempos.estado === "erro") raiz.appendChild(el("p", { class: "pr-cmd-aviso", id: "pr-cmd-sem-tempos", texto: cmdT("aviso_tempos_falhou") }));
     if (Cmd.mensagem) raiz.appendChild(el("p", { class: "pr-cmd-aviso", role: "status", texto: Cmd.mensagem }));
     if (Cmd.verMapa) raiz.appendChild(cmdBotaoVerMapa());
     var acoes = $("pr-cmd-acoes"); acoes.hidden = false;
-    $("pr-cmd-aplicar").disabled = !(pronta && plano && !plano.falta && !plano.pergunta && !plano.espera && !plano.problemas.length && plano.ops.length) || Tempos.estado === "carregando";
+    $("pr-cmd-aplicar").disabled = !(pronta && plano && !plano.falta && !plano.pergunta && !plano.espera && !plano.problemas.length && plano.ops.length) || Tempos.estado === "carregando" || Caminhos.estado === "carregando";
   }
 
   /** O painel da aba, montado pelo `montaLateral`. */

@@ -39,6 +39,33 @@
     return alvo.tipo === "ponto" ? (alvo.ids || [alvo.id]).map(function (id) { return parseInt(String(id).split(":")[1], 10); }).sort(function (a, b) { return a - b; }).join("+") : null;
   }
   function cmdAreaDoAlvo(alvo) { return alvo.tipo === "area" ? alvo.nome : (Tempos.areaDoTexto[alvo.lugar] || null); }
+  /** PC2 (decisão 70): o caminho pelo mapa (`comandos/caminho.js`), quando o mundo o entrega (`W.caminhos()` = o módulo do mapa já criado, ou null). A altura de cada ponta vem do dado: o ponto do Pedro,
+      a área da demo ou, nos mapas de dois andares, o chão do andar sob (x, y). null = sem caminho (a linha reta, como antes). */
+  function cmdZDe(C, x, y, nivel, chave, area) {
+    var z = chave ? C.zPonto(chave) : null;
+    if (z === null && area) z = C.zArea(area);
+    if (z === null && C.doisAndares) z = C.zDoAndar(x, y, nivel === 0);
+    return z;
+  }
+  function cmdCaminhoAte(ini, x, y, nivel, chave, area, z) {
+    var C = W.caminhos ? W.caminhos() : null;
+    if (!C || Math.hypot(x - ini.x, y - ini.y) < SEM_CAMINHO_ATE_U) return null;      // já está lá (um "segura X" com a peça em X): nada de ir ao nó vizinho e voltar
+    return C.caminho([ini.x, ini.y, cmdZDe(C, ini.x, ini.y, ini.nivel || 0, ini.chave, ini.area)], [x, y, z != null ? z : cmdZDe(C, x, y, nivel, chave, area)], true);
+  }
+  var EPS_VIA = 0.001, SEM_CAMINHO_ATE_U = 64;      // uma célula do grafo: abaixo disso o caminho não diz nada que a reta não diga
+  /** Os pontos de DENTRO do caminho (sem a ponta de partida nem a de chegada), com o horário de cada um: a peça anda a velocidade constante de `t0` a `chega`, e a linha reta entre dois deles é o trecho que a busca provou livre. */
+  function cmdVias(cam, t0, chega, modo, ac) {
+    var p = cam.pontos, tot = cam.comprimento, out = [], acum = 0, k;
+    for (k = 1; k < p.length - 1; k++) {
+      var dd = Math.sqrt(Math.pow(p[k][0] - p[k - 1][0], 2) + Math.pow(p[k][1] - p[k - 1][1], 2) + Math.pow(p[k][2] - p[k - 1][2], 2));
+      acum += dd;
+      var tk = Math.round((t0 + (chega - t0) * (tot > 0 ? acum / tot : 0)) * 1000) / 1000;
+      if (dd < 1 || tk <= t0 + EPS_VIA || tk >= chega - EPS_VIA) continue;
+      out.push({ t: tk, x: Math.round(p[k][0] * 10) / 10, y: Math.round(p[k][1] * 10) / 10, nivel: nivelDoZ(p[k][2]), modo: modo, acao: ac.indice });
+    }
+    return out;
+  }
+
   /** O tempo real do corpus entre onde a peça está e o alvo, só para quem corre: entre pontos do Pedro, senão entre as áreas da demo; null = estimar. */
   function cmdTempoReal(pos, alvo, modo) {
     var T = Tempos.dados;
@@ -62,7 +89,7 @@
       anda por um comando anterior parte do ponto por onde o plano a deixou naquele instante (interpolado em linha reta, como a prancheta toca): o caminho
       anterior termina ali e o novo segue dali. */
   function cmdPlano(leitura) {
-    var ops = [], chegadas = {}, problemas = [], avisos = [], falta = null, trilha = {}, acaoFim = {}, EPS = 1e-6;
+    var ops = [], tracos = [], chegadas = {}, problemas = [], avisos = [], falta = null, trilha = {}, acaoFim = {}, EPS = 1e-6;
     function fimAnteriorDaPeca(i, pid) { for (var k = i - 1; k >= 0; k--) if (acaoFim[k] && acaoFim[k].pecas[pid] != null) return acaoFim[k].pecas[pid]; return agora(); }
     var granadas = {}, inicios = {}, cortados = {}, pergunta = null, espera = false, livreEm = {};
     var passos = S.estado.passos;
@@ -94,11 +121,11 @@
     }
     /** A peça anda de `ini` (em t0) até `destino`. Cada peça tem UM caminho no plano (um `cria_caminho`): um comando novo acrescenta o ponto dela (ela fica onde chegou até t0); um que
         começa no meio de uma corrida do plano CORTA o caminho ali (os pontos de depois saem, com os comandos a que eles pertenciam, que o cartão marca como cortados) e segue dali. */
-    function anda(ac, pid, t0, ini, destino) {
+    function anda(ac, pid, t0, ini, destino, via) {
       destino.acao = ac.indice;
-      var tr = trilha[pid];
+      var tr = trilha[pid], ate = (via || []).concat([destino]);      // `via`: os pontos do caminho pelo mapa (PC2), em ordem; sem eles, a linha reta até o destino
       if (!tr) {
-        var pts = [destino];
+        var pts = ate.slice();
         if (baseReal() === null) pts.unshift({ t: t0, x: ini.x, y: ini.y, nivel: ini.nivel || 0, acao: ac.indice });   // a peça fica onde está até t0 e só então anda
         trilha[pid] = { pts: pts };
         ops = ops.concat(cortaReal(pid, t0), ancoraReal(pid, t0), [["cria_caminho", { peca: pid, pontos: null, trilha: trilha[pid] }]]);
@@ -118,11 +145,11 @@
           avisos.push(cmdT("aviso_corte_granada", { n2: ac.indice + 1, n1: (primeira === null ? ac.indice : primeira) + 1, granada: String(cmdT("granada_" + op[1].arma) || op[1].arma).toLowerCase(), h: cmdDoRelogio(op[1].t) }));
         });
         tr.pts = tr.pts.filter(function (p) { return p.t < t0 - EPS; });
-        tr.pts.push({ t: t0, x: m.x, y: m.y, nivel: m.nivel, modo: m.modo, acao: primeira }, destino);
+        tr.pts.push.apply(tr.pts, [{ t: t0, x: m.x, y: m.y, nivel: m.nivel, modo: m.modo, acao: primeira }].concat(ate));
         Object.keys(cortadas).forEach(function (k) { delete chegadas[k]; cortados[k] = ac.indice + 1; });     // a chegada que eles diziam não vale mais
       } else {
         if (baseReal() === null && t0 > ultimo.t + EPS) tr.pts.push({ t: t0, x: ultimo.x, y: ultimo.y, nivel: ultimo.nivel, acao: ac.indice });   // fica onde chegou até t0
-        tr.pts.push(destino);
+        tr.pts.push.apply(tr.pts, ate);
       }
     }
     /** "joga X em Y": o arremesso real da biblioteca (mesmo tipo e lado, que caiu perto), com a pergunta quando a saída é longe da peça ou ela só chega depois do horário. */
@@ -133,24 +160,28 @@
       var i = Math.min(ac.gr_i || 0, Math.max(0, busca.grupos.length - 1)), g = busca.grupos[i];
       if (g && ac.gr_decisao !== "sem") {
         var ox = g.r.origem[0], oy = g.r.origem[1], nivelO = nivelDoZ(g.r.origem[2]), perto = g.dist <= cmdGr().raio_saida, outroAndar = nivelO !== (ini.nivel || 0);
-        var base = { acao: ac.indice, quem: nome, i: i + 1, n: busca.grupos.length, d: Math.round(g.dist), s: Math.max(1, Math.round(g.dist / cmdVelocidadeDoPiso(pid, "correndo"))), onde: lugarExibido(ox, oy, nivelO) || "", pode_levar: !outroAndar, ha_outro: i + 1 < busca.grupos.length };
+        var ateASaida = function (de) { var c = cmdCaminhoAte(de, ox, oy, nivelO, null, null, g.r.origem[2]); return { cam: c, d: c ? c.comprimento : Math.hypot(ox - de.x, oy - de.y) }; };      // o caminho até o lugar de saída (PC2); sem ele, a reta
+        var rota0 = ateASaida(ini);
+        var base = { acao: ac.indice, quem: nome, i: i + 1, n: busca.grupos.length, d: Math.round(rota0.d), s: Math.max(1, Math.round(rota0.d / cmdVelocidadeDoPiso(pid, "correndo"))), onde: lugarExibido(ox, oy, nivelO) || "", pode_levar: !outroAndar, ha_outro: i + 1 < busca.grupos.length };
+        if (rota0.cam) base.via = "caminho";      // o cartão diz "estimado pelo caminho" (PC2); sem caminho nada muda no objeto
         if (!perto && (ac.gr_decisao !== "levar" || outroAndar)) { pergunta = pergunta || Object.assign({ tipo: "longe" }, base); return; }
-        var vel = cmdVelocidadeDoPiso(pid, "correndo"), livre = Math.max(livreEm[pid] || 0, W.livreDesde ? W.livreDesde(pid) : 0), tSai = t0, inicio = t0 - Math.hypot(ox - ini.x, oy - ini.y) / vel;      // `livreDesde`: o Reescrever (CR3) não deixa a peça partir antes do instante
-        var iniS = posicaoEm(pid, Math.max(inicio, 0)) || ini, dur = Math.hypot(ox - iniS.x, oy - iniS.y) / vel;
+        var vel = cmdVelocidadeDoPiso(pid, "correndo"), livre = Math.max(livreEm[pid] || 0, W.livreDesde ? W.livreDesde(pid) : 0), tSai = t0, inicio = t0 - rota0.d / vel;      // `livreDesde`: o Reescrever (CR3) não deixa a peça partir antes do instante
+        var iniS = posicaoEm(pid, Math.max(inicio, 0)) || ini, rotaS = ateASaida(iniS), dur = rotaS.d / vel;
         inicio = tSai - dur;
         if (inicio < livre - EPS) {                       // não dá tempo de chegar ao ponto do arremesso até o horário pedido
           var iniL = trilha[pid] ? posicaoEm(pid, livre) : null;      // a corrida parte de onde a peça está ao ficar livre (o fim do comando anterior), não de onde estaria no `inicio` de antes
-          if (iniL) { iniS = iniL; dur = Math.hypot(ox - iniL.x, oy - iniL.y) / vel; }
+          if (iniL) { iniS = iniL; rotaS = ateASaida(iniL); dur = rotaS.d / vel; }
           var chegaTarde = Math.round((livre + dur) * 100) / 100;
           if (chegaTarde - t0 > 0.3 && !ac.gr_tarde_ok) { pergunta = pergunta || Object.assign({ tipo: "tarde", chega: chegaTarde, h: cmdDoRelogio(chegaTarde) }, base); return; }
           tSai = chegaTarde; inicio = livre;
         }
         if (tSai - inicio < 0.05) inicio = tSai - 0.05;
         var yaw = ((Math.round(g.r.yaw) % 360) + 360) % 360;
-        anda(ac, pid, inicio, iniS, { t: tSai, x: ox, y: oy, nivel: nivelO, modo: "correndo", yaw: yaw, chave: null, area: null });
+        if (rotaS.cam) tracos.push({ acao: ac.indice, peca: pid, pontos: rotaS.cam.pontos, quedas: rotaS.cam.quedas });
+        anda(ac, pid, inicio, iniS, { t: tSai, x: ox, y: oy, nivel: nivelO, modo: "correndo", yaw: yaw, chave: null, area: null }, rotaS.cam ? cmdVias(rotaS.cam, inicio, tSai, "correndo", ac) : null);
         ops.push(["cria_granada", { granada: novoId(), arma: ac.granada, passo: passos[marcoQueContem(tSai)].passo, nivel: nivelO, origem: [ox, oy],
                                     destino: g.r.destino.slice(0, 2), arremesso: g.r, t: Math.round(tSai * 100) / 100, jogador: pid }]);
-        granadas[ac.indice] = { r: g.r, i: i + 1, n: busca.grupos.length, lado: lado, onde: base.onde, tSai: tSai, tCai: g.voo ? tSai + g.r.voo_s : null, levar: dur > 0.3 ? { chega: tSai } : null, quem: nome };
+        granadas[ac.indice] = { r: g.r, i: i + 1, n: busca.grupos.length, lado: lado, onde: base.onde, tSai: tSai, tCai: g.voo ? tSai + g.r.voo_s : null, levar: dur > 0.3 ? (rotaS.cam ? { chega: tSai, via: "caminho" } : { chega: tSai }) : null, quem: nome };
         if (W.aoLancar) W.aoLancar({ acao: ac.indice, pid: pid, arma: ac.granada, r: g.r, i: i + 1, n: busca.grupos.length, lado: lado, onde: base.onde, tSai: Math.round(tSai * 100) / 100, tCai: g.voo ? tSai + g.r.voo_s : null, levar: dur > 0.3, origem: [ox, oy] });      // o Reescrever (CR3) troca uma granada real por este arremesso
         anota(ac, pid, t0, tSai);
         return;
@@ -182,10 +213,13 @@
         if (ac.tipo === "lancar") { lanca(ac, pid, nome, t0, ini); return; }
         // mover e segurar: andar até o ponto (segurar é chegar e ficar)
         var modo = ac.modo || "correndo", nivel = cmdNivel(ac.alvo), chega, info = null;
-        var real = cmdTempoReal(ini, ac.alvo, modo);
+        var real = cmdTempoReal(ini, ac.alvo, modo), cam = cmdCaminhoAte(ini, ac.alvo.x, ac.alvo.y, nivel, cmdChaveDoAlvo(ac.alvo), cmdAreaDoAlvo(ac.alvo));
         if (real) {
           chega = Math.round((t0 + real.mediana) * 100) / 100;
           info = { tipo: "real", fonte: real.fonte, t: chega, t25: t0 + real.p25, t75: t0 + real.p75, casos: real.casos, partidas: real.partidas, duracao: real.mediana };
+        } else if (cam) {      // PC2: sem tempo real, o comprimento do caminho pelo mapa na velocidade do jeito de andar (decisão 70); vale também entre andares
+          chega = Math.round((t0 + cam.comprimento / cmdVelocidadeDoPiso(pid, modo)) * 100) / 100;
+          info = { tipo: "estimado", fonte: "caminho", t: chega };
         } else if (nivel !== (ini.nivel || 0)) {
           if (ac.chegada_t == null) { falta = falta || { acao: ac.indice, quem: nome, alvo: cmdNomeDoAlvo(ac.alvo), t0: t0 }; return; }
           chega = ac.chegada_t;
@@ -198,7 +232,10 @@
         else if (chega <= t0) { problemas.push(cmdT("erro_inicio", { quem: nome })); return; }
         if (info) chegadas[ac.indice] = info;
         var destino = { t: chega, x: ac.alvo.x, y: ac.alvo.y, nivel: nivel, modo: modo, chave: cmdChaveDoAlvo(ac.alvo), area: cmdAreaDoAlvo(ac.alvo) };
-        if (!jaAli) anda(ac, pid, t0, ini, destino);
+        if (!jaAli) {
+          if (cam) tracos.push({ acao: ac.indice, peca: pid, pontos: cam.pontos, quedas: cam.quedas });
+          anda(ac, pid, t0, ini, destino, cam ? cmdVias(cam, t0, chega, modo, ac) : null);
+        }
         var fimDaEspera = chega;
         if (ac.tipo === "segurar" && ac.fim) {      // CR1d: "segura X até H": chega, fica em X até H; o comando seguinte parte de H
           if (ac.fim.t_decorrido > chega + EPS) {
@@ -224,7 +261,7 @@
       op[1].pontos = op[1].trilha.pts.slice().sort(function (p, q) { return p.t - q.t; }).map(function (p) { var o = { t: p.t, x: p.x, y: p.y, nivel: p.nivel }; if (p.modo) o.modo = p.modo; if (p.yaw !== undefined) o.yaw = p.yaw; return o; });
       delete op[1].trilha;
     });
-    return { ops: ops, chegadas: chegadas, problemas: problemas, avisos: avisos, falta: falta, granadas: granadas, inicios: inicios, cortados: cortados, pergunta: pergunta, espera: espera };
+    return { ops: ops, chegadas: chegadas, problemas: problemas, avisos: avisos, falta: falta, granadas: granadas, inicios: inicios, cortados: cortados, pergunta: pergunta, espera: espera, tracos: tracos };
   }
 
   function cmdGr() { return cfg.comandos.granada; }

@@ -104,6 +104,7 @@ def biblioteca_js(mapa: str, partidas: dict[str, str] | None = None) -> str | No
 
 
 ARQUIVO_DO_LEITOR = "comandos/leitor.js"   # o leitor dos comandos (P2b): no site, um arquivo carregado quando a aba Comandos abre (junto com o plano); na página gerada sozinha, embutido
+ARQUIVO_DO_CAMINHO = "comandos/caminho.js"   # a busca do caminho pelo mapa (PC2): no site, um arquivo carregado quando a aba Comandos abre, com o grafo do mapa (`caminhos/<mapa>.js`); na página gerada sozinha, embutido
 ARQUIVO_DO_PLANO = "comandos/plano.js"   # o plano dos comandos (CR1a): no site, um arquivo carregado quando a aba Comandos abre; na página gerada sozinha, embutido
 
 
@@ -135,7 +136,20 @@ def _comandos(mapa: str, tempos_externos: bool = False) -> dict:
             c["tempos_arquivo"] = arquivo_dos_tempos(mapa)
         else:
             c["tempos"] = t
+    grafo = _caminhos(mapa)
+    if grafo is not None:      # PC2: o grafo de caminhos do mapa, do mesmo jeito que os tempos (arquivo no site, embutido na página sozinha)
+        if tempos_externos:
+            c["caminhos_arquivo"] = f"caminhos/{mapa}.js"
+            c["caminho_modulo"] = ARQUIVO_DO_CAMINHO
+        else:
+            c["caminhos"] = grafo
     return c
+
+
+def _caminhos(mapa: str) -> dict | None:
+    from scripts.build_caminhos import arquivo_dos_caminhos
+    caminho = arquivo_dos_caminhos(mapa)
+    return json.loads(caminho.read_text(encoding="utf-8")) if caminho.exists() else None
 
 
 def build_html(mapa: str, rotulos: dict[str, str] | None = None, site: str | None = None,
@@ -188,6 +202,7 @@ def build_html(mapa: str, rotulos: dict[str, str] | None = None, site: str | Non
         .replace("/*__MAP_CORE__*/", (WEB / "map_core.js").read_text(encoding="utf-8"))
         .replace("/*__LEITOR_DOS_COMANDOS__*/", "" if leitor_externo else (WEB / "comandos" / "leitor.js").read_text(encoding="utf-8"))   # no site vem por arquivo (P2b)
         .replace("/*__PLANO_DOS_COMANDOS__*/", "" if plano_externo else (WEB / "comandos" / "plano.js").read_text(encoding="utf-8"))   # no site vem por arquivo (CR1a)
+        .replace("/*__CAMINHO_DOS_MAPAS__*/", "" if biblioteca_externa else (WEB / "comandos" / "caminho.js").read_text(encoding="utf-8"))   # no site vem por arquivo, com o grafo (PC2)
         .replace("/*__TACTICS_JS__*/", le_fonte(WEB / "tactics.js"))   # com as partes incluídas (decisão 50)
         .replace("/*__MAPA__*/null", _js(mapa))
         .replace("/*__RADAR__*/null", _js(radar))

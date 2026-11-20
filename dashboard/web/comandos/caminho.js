@@ -8,7 +8,7 @@
    `CaminhoDosMapas.cria(dados).caminho([x, y, z|null], [x, y, z|null], fio)` devolve {pontos, comprimento (u), fonte: "corpus" | "malha" | "mista", nos (os índices dos nós da rota), quedas (índices dos trechos que descem 40 u ou mais)} ou null. */
 (function (global) {
   "use strict";
-  var PENALIDADE = 1.25, RAIO_CELULA = 120, RAIO_AREA = 200, PESO_Z = 0.7, PASSO_FIO = 16, QUEDA = 40, JANELA_FIO = 16;
+  var PENALIDADE = 1.25, RAIO_CELULA = 120, RAIO_AREA = 200, PESO_Z = 0.7, PASSO_FIO = 16, QUEDA = 40, JANELA_FIO = 16, JANELA_ENTRE_ANDARES = 48, DZ_ENTRE_ANDARES = 150;
 
   function cria(d) {
     var nc = d.nc, na = d.na, n = nc + na, px = new Float64Array(n), py = new Float64Array(n), pz = new Float64Array(n), split = d.andar_z === undefined ? null : d.andar_z;
@@ -40,10 +40,10 @@
       return !(pos && neg);
     }
 
-    function noDoPonto(x, y, z) {
+    function noDoPonto(x, y, z, soMalha) {
       var melhor = null, dm = RAIO_CELULA, gx = Math.floor(x / 128), gy = Math.floor(y / 128), ax, ay, l, j, m;
       for (ax = gx - 1; ax <= gx + 1; ax++) for (ay = gy - 1; ay <= gy + 1; ay++) {
-        l = gradeC[chave(ax, ay)] || [];
+        l = soMalha ? [] : gradeC[chave(ax, ay)] || [];
         for (j = 0; j < l.length; j++) { m = l[j]; var dd = Math.hypot(px[m] - x, py[m] - y) + (z === null ? 0 : Math.abs(pz[m] - z) * PESO_Z); if (dd < dm) { melhor = m; dm = dd; } }
       }
       if (melhor !== null) return melhor;
@@ -63,7 +63,7 @@
     }
 
     // o A*: heap binário de (f, g, nó), na mesma ordem de desempate da referência em Python
-    function rota(a, b) {
+    function rota(a, b, soMalha) {
       var g = new Float64Array(n).fill(Infinity), pai = new Int32Array(n).fill(-1), fechado = new Uint8Array(n);
       var hf = [], hg = [], hn = [];
       function menor(i1, i2) { return hf[i1] < hf[i2] || (hf[i1] === hf[i2] && (hg[i1] < hg[i2] || (hg[i1] === hg[i2] && hn[i1] < hn[i2]))); }
@@ -84,7 +84,9 @@
         fechado[u] = 1;
         if (u === b) { var r = [b]; while (r[r.length - 1] !== a) r.push(pai[r[r.length - 1]]); return r.reverse(); }
         for (var j = 0; j < adj[u].length; j++) {
-          var v = adj[u][j], nd = d0 + peso(u, v);
+          var v = adj[u][j];
+          if (soMalha && v < nc) continue;
+          var nd = d0 + peso(u, v);
           if (nd < g[v]) { g[v] = nd; pai[v] = u; empurra(nd + dist(v, b), nd, v); }
         }
       }
@@ -100,10 +102,10 @@
       }
       return true;
     }
-    function puxaOFio(pts, areas) {
+    function puxaOFio(pts, areas, janela) {
       var fora = [pts[0]], i0 = 0;
       while (i0 < pts.length - 1) {
-        var j = Math.min(pts.length - 1, i0 + JANELA_FIO);
+        var j = Math.min(pts.length - 1, i0 + janela);
         while (j > i0 + 1 && !visivel(areas, pts[i0], pts[j])) j--;
         fora.push(pts[j]);
         i0 = j;
@@ -111,12 +113,24 @@
       return fora;
     }
 
+    function entreAndares(p, q, a, b) {
+      if (split === null) return false;
+      var zp = p[2] === undefined || p[2] === null ? pz[a] : p[2], zq = q[2] === undefined || q[2] === null ? pz[b] : q[2];
+      return Math.abs(zp - zq) >= DZ_ENTRE_ANDARES || (zp < split) !== (zq < split);
+    }
+
     function caminho(p, q, fio) {
       if (fio === undefined) fio = true;
       var za = p[2] === undefined ? null : p[2], zb = q[2] === undefined ? null : q[2];
       var a = noDoPonto(p[0], p[1], za), b = noDoPonto(q[0], q[1], zb);
       if (a === null || b === null) return null;
-      var r = rota(a, b);
+      var entre = entreAndares(p, q, a, b), r = null;      // entre andares a malha sozinha, com o fio de janela maior; sem rota só por ela, o grafo junto (nota 70)
+      if (entre) {
+        var am = noDoPonto(p[0], p[1], za, true), bm = noDoPonto(q[0], q[1], zb, true);
+        r = am !== null && bm !== null ? rota(am, bm, true) : null;
+        entre = r !== null;
+      }
+      if (r === null) r = rota(a, b, false);
       if (r === null) return null;
       var pts = [[p[0], p[1], za !== null ? za : pz[r[0]]]], j;
       for (j = 0; j < r.length; j++) pts.push([px[r[j]], py[r[j]], pz[r[j]]]);
@@ -129,7 +143,7 @@
         while (m + 1 < np && ehNav[m + 1]) m++;
         var trecho = pts.slice(k, m + 1), areas = {};
         for (j = k; j <= m; j++) areas[nosDe[j] - nc] = 1;
-        saida = saida.concat(fio && trecho.length > 2 ? puxaOFio(trecho, areas) : trecho);
+        saida = saida.concat(fio && trecho.length > 2 ? puxaOFio(trecho, areas, entre ? JANELA_ENTRE_ANDARES : JANELA_FIO) : trecho);
         k = m + 1;
       }
       var comp = 0, quedas = [];
@@ -140,7 +154,16 @@
       var temC = r.some(function (x) { return x < nc; }), temA = r.some(function (x) { return x >= nc; });
       return { pontos: saida, comprimento: comp, fonte: temC && temA ? "mista" : temC ? "corpus" : "malha", nos: r, quedas: quedas };
     }
-    return { caminho: caminho, noDoPonto: noDoPonto, nos: n, celulas: nc, areas: na };
+    /** A altura de um ponto do Pedro (a chave do nó da C3), de uma área da demo (o nome) ou, sem nome, de onde o andar (`acima`: o de cima) tem chão sob (x, y); null quando não há como saber. */
+    function zPonto(chaveDoNo) { var z = d.z_pontos && d.z_pontos[chaveDoNo]; return z === undefined ? null : z; }
+    function zArea(nome) { var z = d.z_areas && d.z_areas[nome]; return z === undefined ? null : z; }
+    function zDoAndar(x, y, acima) {
+      if (split === null) return null;
+      var l = gradeA[chave(Math.floor(x / 128), Math.floor(y / 128))] || [], melhor = null;
+      for (var j = 0; j < l.length; j++) if ((pz[nc + l[j]] >= split) === acima && contem(l[j], x, y)) { melhor = pz[nc + l[j]]; break; }
+      return melhor;
+    }
+    return { caminho: caminho, noDoPonto: noDoPonto, nos: n, celulas: nc, areas: na, zPonto: zPonto, zArea: zArea, zDoAndar: zDoAndar, doisAndares: split !== null };
   }
 
   global.CaminhoDosMapas = { cria: cria };
