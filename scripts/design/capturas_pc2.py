@@ -28,6 +28,7 @@ from scripts.pc0.exemplos import nos_por_nome  # noqa: E402
 
 TAMANHOS = [("375", 375, 812), ("1366", 1366, 657), ("1440", 1440, 900)]
 T_INICIAL = 1_700_000_000_000
+PASSOS_DA_BUSCA = 48      # a grade com que se procura um lugar sem caminho
 SO = [x for x in os.environ.get("CAP_SO", "").split(",") if x]      # só estas cenas (por nome)
 PECA = """([x, y, nivel, lado, rotulo]) => { const I = Prancheta._interno, S = I.S;
   I.emiteLote([["cria_peca", { peca: "demo-" + lado + rotulo, lado: lado, rotulo: rotulo, passo: S.estado.passos[0].passo, x: x, y: y, nivel: nivel }]]); I.abaDoPainel('comandos'); }"""
@@ -58,9 +59,9 @@ def ponto_sem_caminho(mapa: str) -> tuple[float, float]:
     lado = r["width"] / r["scale_px_per_unit"]
     cx, cy = sum(g.px) / len(g.px), sum(g.py) / len(g.py)
     melhor = None
-    for i in range(0, 64):
-        for j in range(0, 64):
-            x, y = r["origin_x"] + lado * (i + 0.5) / 64, r["origin_y"] - lado * (j + 0.5) / 64
+    for i in range(PASSOS_DA_BUSCA):
+        for j in range(PASSOS_DA_BUSCA):
+            x, y = r["origin_x"] + lado * (i + 0.5) / PASSOS_DA_BUSCA, r["origin_y"] - lado * (j + 0.5) / PASSOS_DA_BUSCA
             if g.no_do_ponto(x, y, None) is None and (melhor is None or math.hypot(x - cx, y - cy) < melhor[0]):
                 melhor = (math.hypot(x - cx, y - cy), x, y)
     return melhor[1], melhor[2]
