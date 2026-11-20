@@ -52,7 +52,7 @@
     if (!C || Math.hypot(x - ini.x, y - ini.y) < SEM_CAMINHO_ATE_U) return null;      // já está lá (um "segura X" com a peça em X): nada de ir ao nó vizinho e voltar
     return C.caminho([ini.x, ini.y, cmdZDe(C, ini.x, ini.y, ini.nivel || 0, ini.chave, ini.area)], [x, y, z != null ? z : cmdZDe(C, x, y, nivel, chave, area)], true);
   }
-  var EPS_VIA = 0.001, SEM_CAMINHO_ATE_U = 64;      // uma célula do grafo: abaixo disso o caminho não diz nada que a reta não diga
+  var EPS_VIA = 0.001, SEM_CAMINHO_ATE_U = 64, MAX_PONTOS_DO_CAMINHO = 80;      // o servidor do grupo recusa operação acima de 8 KB (notas/seguranca/grupos.md): 80 pontos de ~70 bytes cabem      // uma célula do grafo: abaixo disso o caminho não diz nada que a reta não diga
   /** Os pontos de DENTRO do caminho (sem a ponta de partida nem a de chegada), com o horário de cada um: a peça anda a velocidade constante de `t0` a `chega`, e a linha reta entre dois deles é o trecho que a busca provou livre. */
   function cmdVias(cam, t0, chega, modo, ac) {
     var p = cam.pontos, tot = cam.comprimento, out = [], acum = 0, k;
@@ -61,9 +61,23 @@
       acum += dd;
       var tk = Math.round((t0 + (chega - t0) * (tot > 0 ? acum / tot : 0)) * 1000) / 1000;
       if (dd < 1 || tk <= t0 + EPS_VIA || tk >= chega - EPS_VIA) continue;
-      out.push({ t: tk, x: Math.round(p[k][0] * 10) / 10, y: Math.round(p[k][1] * 10) / 10, nivel: nivelDoZ(p[k][2]), modo: modo, acao: ac.indice });
+      out.push({ t: tk, x: Math.round(p[k][0] * 10) / 10, y: Math.round(p[k][1] * 10) / 10, nivel: nivelDoZ(p[k][2]), modo: modo, acao: ac.indice, via: true });
     }
     return out;
+  }
+
+  /** Poucos pontos por `cria_caminho`: acima de `MAX_PONTOS_DO_CAMINHO` sai, um a um, o ponto do caminho (nunca o do Pedro: o destino, a parada) que menos muda o desenho (o de menor triângulo com os vizinhos). */
+  function cmdAfina(pts) {
+    while (pts.length > MAX_PONTOS_DO_CAMINHO) {
+      var melhor = -1, menor = Infinity, i;
+      for (i = 1; i < pts.length - 1; i++) {
+        if (!pts[i].via) continue;
+        var a = Math.abs((pts[i].x - pts[i - 1].x) * (pts[i + 1].y - pts[i - 1].y) - (pts[i + 1].x - pts[i - 1].x) * (pts[i].y - pts[i - 1].y));
+        if (a < menor) { menor = a; melhor = i; }
+      }
+      if (melhor < 0) return;
+      pts.splice(melhor, 1);
+    }
   }
 
   /** O tempo real do corpus entre onde a peça está e o alvo, só para quem corre: entre pontos do Pedro, senão entre as áreas da demo; null = estimar. */
@@ -258,7 +272,9 @@
     // as operações levam só os campos que a prancheta conhece (sem a chave e a área, que servem à próxima viagem do plano)
     ops.forEach(function (op) {
       if (op[0] !== "cria_caminho" || !op[1].trilha) return;
-      op[1].pontos = op[1].trilha.pts.slice().sort(function (p, q) { return p.t - q.t; }).map(function (p) { var o = { t: p.t, x: p.x, y: p.y, nivel: p.nivel }; if (p.modo) o.modo = p.modo; if (p.yaw !== undefined) o.yaw = p.yaw; return o; });
+      var ordenados = op[1].trilha.pts.slice().sort(function (p, q) { return p.t - q.t; });
+      cmdAfina(ordenados);
+      op[1].pontos = ordenados.map(function (p) { var o = { t: p.t, x: p.x, y: p.y, nivel: p.nivel }; if (p.modo) o.modo = p.modo; if (p.yaw !== undefined) o.yaw = p.yaw; return o; });
       delete op[1].trilha;
     });
     return { ops: ops, chegadas: chegadas, problemas: problemas, avisos: avisos, falta: falta, granadas: granadas, inicios: inicios, cortados: cortados, pergunta: pergunta, espera: espera, tracos: tracos };

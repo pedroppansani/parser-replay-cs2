@@ -207,3 +207,19 @@ def test_entre_andares_o_js_faz_o_mesmo_que_o_python_e_a_consulta_fica_abaixo_de
             assert abs(e["comprimento"] - j["c"]) < 0.01 and e["nos"] == j["n"]
     finally:
         ctx.close()
+
+
+def test_cada_cria_caminho_cabe_no_teto_de_8_kb_do_servidor_do_grupo(contexto, tmp_path_factory):
+    """O servidor do grupo recusa operação acima de 8.192 bytes (notas/seguranca/grupos.md): o plano limita o caminho a 80 pontos, tirando primeiro os que menos mudam o desenho."""
+    from scripts.comandos_contexto import contexto as ctx
+    mapa = "de_mirage"
+    areas = ctx(mapa, so_conferidos=False)["areas"]
+    a = max(areas, key=lambda x: x["x"] - x["y"])      # dois cantos opostos do mapa: o caminho mais longo, ida, volta e ida de novo
+    b = min(areas, key=lambda x: x["x"] - x["y"])
+    pg = _pagina(contexto, tmp_path_factory, mapa)
+    _peca(pg, a["x"], a["y"], 0)
+    _escreve(pg, f"tr 2 anda pro {b['texto']} aos 1:50. tr 2 anda pro {a['texto']} aos 1:00. tr 2 anda pro {b['texto']} aos 0:20")      # vários comandos: a trilha da peça é UMA operação
+    _aplica(pg)
+    ops = pg.evaluate("() => Prancheta._interno.S.doc.operacoes.filter(o => o.tipo === 'cria_caminho').map(o => [o.pontos.length, JSON.stringify(o).length])")
+    assert ops and all(n <= 80 and bytes_ < 8192 for n, bytes_ in ops), ops
+    assert max(n for n, _ in ops) == 80      # o caso exercita o corte: sem ele a trilha passaria de 80 pontos
