@@ -5,10 +5,10 @@
    distância vezes PENALIDADE); entre andares a malha vem primeiro (o dado já não traz as ligações do corpus que cruzam o andar; as da malha que cruzam custam a distância). O caminho é a linha dos centros; nos
    trechos de áreas da malha o fio é PUXADO (de cada ponto vai direto ao mais longe que a reta ainda cabe nas áreas do trecho).
 
-   `CaminhoDosMapas.cria(dados).caminho([x, y, z|null], [x, y, z|null], fio)` devolve {pontos, comprimento (u), fonte: "corpus" | "malha" | "mista", nos (os índices dos nós da rota), quedas (índices dos trechos que descem 40 u ou mais)} ou null. */
+   `CaminhoDosMapas.cria(dados).caminho([x, y, z|null], [x, y, z|null], fio)` devolve {pontos, comprimento (u), fonte: "corpus" | "malha" | "mista", nos (os índices dos nós da rota), quedas (um [x, y, z] por queda: ligação que só existe num sentido e desce mais que um degrau (18 u), ou descida acima de 64 u; quedas seguidas viram uma só)} ou null. */
 (function (global) {
   "use strict";
-  var PENALIDADE = 1.25, RAIO_CELULA = 120, RAIO_AREA = 200, PESO_Z = 0.7, PASSO_FIO = 16, QUEDA = 40, JANELA_FIO = 16, JANELA_ENTRE_ANDARES = 48, DZ_ENTRE_ANDARES = 150;
+  var PENALIDADE = 1.25, RAIO_CELULA = 120, RAIO_AREA = 200, PESO_Z = 0.7, PASSO_FIO = 16, QUEDA = 64, DEGRAU = 18, JANELA_FIO = 16, JANELA_ENTRE_ANDARES = 48, DZ_ENTRE_ANDARES = 150;
 
   function cria(d) {
     var nc = d.nc, na = d.na, n = nc + na, px = new Float64Array(n), py = new Float64Array(n), pz = new Float64Array(n), split = d.andar_z === undefined ? null : d.andar_z;
@@ -113,6 +113,17 @@
       return fora;
     }
 
+    function marcasDeQueda(rt) {      // onde a rota CAI: ligação que só existe descendo, ou descida acima de QUEDA; seguidas viram uma só (no meio delas)
+      var marcas = [], ini = -1, fim = -1, k;
+      function fecha() { if (ini >= 0) marcas.push([(px[ini] + px[fim]) / 2, (py[ini] + py[fim]) / 2, (pz[ini] + pz[fim]) / 2]); ini = -1; }
+      for (k = 0; k + 1 < rt.length; k++) {
+        var u = rt[k], v = rt[k + 1], dz = pz[v] - pz[u];
+        if (dz <= -QUEDA || (dz < -DEGRAU && adj[v].indexOf(u) < 0)) { if (ini < 0) ini = u; fim = v; } else fecha();
+      }
+      fecha();
+      return marcas;
+    }
+
     function entreAndares(p, q, a, b) {
       if (split === null) return false;
       var zp = p[2] === undefined || p[2] === null ? pz[a] : p[2], zq = q[2] === undefined || q[2] === null ? pz[b] : q[2];
@@ -146,13 +157,12 @@
         saida = saida.concat(fio && trecho.length > 2 ? puxaOFio(trecho, areas, entre ? JANELA_ENTRE_ANDARES : JANELA_FIO) : trecho);
         k = m + 1;
       }
-      var comp = 0, quedas = [];
+      var comp = 0;
       for (j = 0; j < saida.length - 1; j++) {
         comp += Math.sqrt(Math.pow(saida[j][0] - saida[j + 1][0], 2) + Math.pow(saida[j][1] - saida[j + 1][1], 2) + Math.pow(saida[j][2] - saida[j + 1][2], 2));
-        if (saida[j + 1][2] - saida[j][2] <= -QUEDA) quedas.push(j);
       }
       var temC = r.some(function (x) { return x < nc; }), temA = r.some(function (x) { return x >= nc; });
-      return { pontos: saida, comprimento: comp, fonte: temC && temA ? "mista" : temC ? "corpus" : "malha", nos: r, quedas: quedas };
+      return { pontos: saida, comprimento: comp, fonte: temC && temA ? "mista" : temC ? "corpus" : "malha", nos: r, quedas: marcasDeQueda(r) };
     }
     /** A altura de um ponto do Pedro (a chave do nó da C3), de uma área da demo (o nome) ou, sem nome, de onde o andar (`acima`: o de cima) tem chão sob (x, y); null quando não há como saber. */
     function zPonto(chaveDoNo) { var z = d.z_pontos && d.z_pontos[chaveDoNo]; return z === undefined ? null : z; }

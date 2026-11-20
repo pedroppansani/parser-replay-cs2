@@ -223,3 +223,53 @@ def test_cada_cria_caminho_cabe_no_teto_de_8_kb_do_servidor_do_grupo(contexto, t
     ops = pg.evaluate("() => Prancheta._interno.S.doc.operacoes.filter(o => o.tipo === 'cria_caminho').map(o => [o.pontos.length, JSON.stringify(o).length])")
     assert ops and all(n <= 80 and bytes_ < 8192 for n, bytes_ in ops), ops
     assert max(n for n, _ in ops) == 80      # o caso exercita o corte: sem ele a trilha passaria de 80 pontos
+
+
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# o "↓" só marca queda de verdade (decisão do Pedro na PC2): ligação de um sentido só que desce mais que um degrau (18 u) ou descida acima de 64 u; seguidas, um marcador só
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+def _quedas_do_plano(pg):
+    return pg.evaluate("() => Prancheta._interno.cmdTracos().map(t => t.quedas)")
+
+
+def test_janelao_para_l_tem_exatamente_um_marcador_de_queda_e_base_tr_para_meio_nenhum(contexto, tmp_path_factory):
+    from scripts.comandos_contexto import contexto as ctx
+    from scripts.pc0.exemplos import nos_por_nome
+    nos = nos_por_nome(ctx("de_mirage", so_conferidos=True)["pontos"])
+    d = _dados("de_mirage")
+    g = Caminhos(d)
+    for de, para, frase, esperado in (("Janelão", "L", "tr 2 anda pro l aos 1:30", 1), ("Base TR", "Meio", "tr 2 corre pro meio aos 1:30", 0)):
+        a, b = nos[de][0], nos[para][0]
+        pg = _pagina(contexto, tmp_path_factory)
+        _peca(pg, a["x"], a["y"])
+        _escreve(pg, frase)
+        quedas = _quedas_do_plano(pg)
+        assert len(quedas) == 1 and len(quedas[0]) == esperado, (de, para, quedas)
+        py = g.caminho((a["x"], a["y"], d["z_pontos"][a["chave"]]), (b["x"], b["y"], d["z_pontos"][b["chave"]]))["quedas"]
+        assert quedas[0] == py      # o JS marca onde o Python marca
+
+
+def test_o_caminho_ate_o_rato_nao_marca_queda_em_degrau(contexto, tmp_path_factory):
+    """O caminho até o lugar de saída (smoke no Janelão, o "Rato"): o JS marca o que o Python marca, e nenhum degrau (ligação de um sentido só que desce até 18 u) vira marcador."""
+    from tests.test_comandos_granada import _alvo_do_ponto, _busca, _ponto_longe
+    d = _dados("de_mirage")
+    g = Caminhos(d)
+    pg = _pagina(contexto, tmp_path_factory)
+    alvo = _alvo_do_ponto("Janelão")[0]
+    base = _ponto_longe(pg, "smoke", alvo, "t", 400)
+    saida = _busca(pg, "smoke", alvo, "t", base["x"], base["y"])["grupos"][0]["origem"]
+    _peca(pg, base["x"], base["y"])
+    _escreve(pg, "tr 2 joga smoke no janelão aos 1:20")
+    pg.click("[data-escolha=levar]")
+    if pg.locator("#pr-cmd-pergunta-granada [data-escolha=tarde]").count():
+        pg.click("[data-escolha=tarde]")
+    quedas = _quedas_do_plano(pg)
+    assert len(quedas) == 1
+    pontos = pg.evaluate("() => Prancheta._interno.cmdTracos()[0].pontos")
+    cam = g.caminho(tuple(pontos[0][:3]), tuple(pontos[-1][:3]))
+    assert cam is not None and quedas[0] == cam["quedas"]      # o JS marca onde o Python marca
+    degraus = [(u, v) for u, v in zip(cam["nos"], cam["nos"][1:]) if -18 <= g.pz[v] - g.pz[u] < 0 and u not in g.adj[v]]
+    for u, v in degraus:      # um degrau de um sentido só não está em nenhum marcador
+        meio = ((g.px[u] + g.px[v]) / 2, (g.py[u] + g.py[v]) / 2)
+        assert all(math.dist(meio, m[:2]) > 1e-6 for m in cam["quedas"]), (u, v)

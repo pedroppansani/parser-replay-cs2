@@ -234,9 +234,9 @@
     });
     ctx.setLineDash([]); ctx.globalAlpha = 1;
     tr.forEach(function (t) {
-      t.quedas.forEach(function (i) {      // o marcador da queda: onde o caminho desce
-        var a = jogoParaPixel(t.pontos[i][0], t.pontos[i][1]), b = jogoParaPixel(t.pontos[i + 1][0], t.pontos[i + 1][1]);
-        MapCore.rotulo("↓", (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { fonte: "num", dy: 0, prioridade: 3 });
+      t.quedas.forEach(function (q) {      // o marcador da queda (uma ligação que só desce, ou descida acima de 64 u; seguidas, um só)
+        var c = jogoParaPixel(q[0], q[1]);
+        MapCore.rotulo("↓", c[0], c[1], { fonte: "num", dy: 0, prioridade: 3 });
       });
     });
     ctx.restore();

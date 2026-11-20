@@ -22,7 +22,8 @@ PASSO_DO_FIO_U = 16.0
 DZ_ENTRE_ANDARES_U = 150.0      # a diferença de altura a partir da qual os dois pontos contam como "entre andares" (a mesma que a avaliação da PC1 usa)
 JANELA_ENTRE_ANDARES = 48      # entre andares só a malha, com o fio olhando mais longe (a janela de 16 piorava a Nuke; medida no PC2, nota 70)
 JANELA_DO_FIO = 16      # quantos pontos adiante o fio olha de cada vez (a conta do fio cresce com o quadrado do trecho; 16 mantém o erro e a consulta abaixo de 50 ms com a CPU 4x mais lenta)
-QUEDA_U = 40.0
+DEGRAU_U = 18.0      # a altura de um degrau do jogo: descer até isso (ou nada) numa ligação de um sentido só não é queda
+QUEDA_U = 64.0      # uma descida de mais que isso é queda; abaixo (escada, degrau) só se a ligação existir num sentido só
 VELOCIDADE_U_S = 250.0
 
 
@@ -145,6 +146,25 @@ class Caminhos:
             i = j
         return fora
 
+    def _quedas(self, rota: list[int]) -> list[list[float]]:
+        """Onde a rota CAI (decisão do Pedro na PC2): uma ligação que só existe num sentido (sem a volta no grafo) e desce mais que um degrau (`DEGRAU_U`), ou uma descida acima de `QUEDA_U`; escada e degrau (ligações de ida e volta) não são queda.
+        Quedas seguidas na rota viram um marcador só, no meio delas."""
+        marcas, grupo = [], []
+
+        def fecha() -> None:
+            if grupo:
+                a, b = grupo[0][0], grupo[-1][1]
+                marcas.append([(self.px[a] + self.px[b]) / 2, (self.py[a] + self.py[b]) / 2, (self.pz[a] + self.pz[b]) / 2])
+                grupo.clear()
+        for u, v in zip(rota, rota[1:]):
+            dz = self.pz[v] - self.pz[u]
+            if dz <= -QUEDA_U or (dz < -DEGRAU_U and u not in self.adj[v]):
+                grupo.append((u, v))
+            else:
+                fecha()
+        fecha()
+        return marcas
+
     def _entre_andares(self, p: tuple, q: tuple, a: int, b: int) -> bool:
         """Os dois pontos estão em andares diferentes? Vale o z do ponto; sem ele, o do nó mais perto."""
         if self.split is None:      # só os mapas de dois andares (Nuke, Train, Vertigo): nos outros a diferença de altura é rampa e o corpus acerta mais
@@ -154,7 +174,7 @@ class Caminhos:
         return abs(zp - zq) >= DZ_ENTRE_ANDARES_U or (zp < self.split) != (zq < self.split)
 
     def caminho(self, p: tuple, q: tuple, fio: bool = True) -> dict | None:
-        """`p` e `q` = (x, y, z ou None). Devolve {"pontos", "comprimento" (u), "fonte" ("corpus", "malha" ou "mista"), "nos" (os índices dos nós da rota), "quedas" (índices dos trechos que descem {QUEDA_U} u ou mais)} ou None."""
+        """`p` e `q` = (x, y, z ou None). Devolve {"pontos", "comprimento" (u), "fonte" ("corpus", "malha" ou "mista"), "nos" (os índices dos nós da rota), "quedas" (um [x, y, z] por queda: ligação que só existe descendo, ou descida acima de {QUEDA_U} u; quedas seguidas viram uma só)} ou None."""
         a, b = self.no_do_ponto(*p), self.no_do_ponto(*q)
         if a is None or b is None:
             return None
@@ -191,4 +211,4 @@ class Caminhos:
         comp = sum(math.dist(saida[i], saida[i + 1]) for i in range(len(saida) - 1))
         tem_c, tem_a = any(i < self.nc for i in rota), any(i >= self.nc for i in rota)
         return {"pontos": [list(x) for x in saida], "comprimento": comp, "fonte": "mista" if tem_c and tem_a else "corpus" if tem_c else "malha", "nos": rota,
-                "quedas": [i for i in range(len(saida) - 1) if saida[i + 1][2] - saida[i][2] <= -QUEDA_U]}
+                "quedas": self._quedas(rota)}
