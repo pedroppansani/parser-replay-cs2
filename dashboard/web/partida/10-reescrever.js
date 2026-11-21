@@ -559,7 +559,7 @@
           if (sg.d < MOVIDA) return;      // uma parada no mesmo lugar não é um movimento
           if (porComando[nome] && porComando[nome][sg.f0]) return;      // a que um comando pôs: a linha do comando já a diz
           var nivel = andarDaPeca(nome), lugar = nomeDoLugar(sg.ax, sg.ay, nivel), chega = sg.f1;
-          var base = { nome: nome, de: lugar, para: nomeDoLugar(sg.bx, sg.by, nivel) || TX.mudou_ponto_marcado, relogio: relogioNo(sg.f0), chega: relogioNo(chega), seg: (Math.round(sg.dur * 10) / 10).toString().replace(".", ",") };
+          var base = { nome: nome, de: lugar, para: nomeDoLugar(sg.bx, sg.by, nivel) || TX.mudou_ponto_marcado, relogio: relogioNo(sg.f0), chega: relogioNo(chega), seg: (Math.round(sg.dur * 10) / 10).toString().replace(".", ","), fonte: sg.fonte === "caminho" ? TX.fonte_caminho : TX.fonte_reta };
           itens.push(formata(chega > cur.frames - 1 ? TX.mudou_nao_chega : (lugar ? TX.mudou_move : TX.mudou_move_sem_lugar), base));
         });
         var ini = partida(nome);      // até partir a peça é o real: o que aconteceu antes dela partir é igual nos dois

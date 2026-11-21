@@ -52,8 +52,10 @@ TEXTOS_DO_MODO = {
     "breve_2": "Compartilhar por link",
     "breve_3": "Salvar no grupo",
     "mudou_nada": "Nada ainda: mova uma peça.",
-    "mudou_move": "{nome} sai de {de} às {relogio} e vai até {para}: chega às {chega}, {seg} s depois.",      # {para}: o lugar (regra de nomes da C3) ou "o ponto marcado"
-    "mudou_move_sem_lugar": "{nome} sai às {relogio} e vai até {para}: chega às {chega}, {seg} s depois.",
+    "mudou_move": "{nome} sai de {de} às {relogio} e vai até {para}: chega às {chega}, {seg} s depois ({fonte}).",      # {para}: o lugar (regra de nomes da C3) ou "o ponto marcado"
+    "mudou_move_sem_lugar": "{nome} sai às {relogio} e vai até {para}: chega às {chega}, {seg} s depois ({fonte}).",
+    "fonte_caminho": "pelo caminho, velocidade medida",      # PC3: de onde veio o horário da linha do arrasto, como no cartão dos comandos
+    "fonte_reta": "linha reta, velocidade medida",
     "mudou_ponto_marcado": "o ponto marcado",
     "mudou_morreu": "No real, {nome} morreu para {matador} às {relogio}. Na sua versão, o site não refaz esse duelo.",
     "mudou_d3": "No real, {nome} matou {vitima} às {relogio}. Na sua versão {nome} saiu do lugar, mas a morte acontece como no real: o site não refaz o duelo.",

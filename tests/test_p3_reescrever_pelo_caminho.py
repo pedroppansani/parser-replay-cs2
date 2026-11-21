@@ -236,3 +236,29 @@ def test_o_grafo_so_e_pedido_no_primeiro_arrasto_ou_comando_e_o_credito_aparece_
         assert any(u.endswith("caminhos/de_mirage.js") for u in caminhos()) and pg.locator(".rw-credito").count() == 1
     finally:
         ctx.close()
+
+
+def test_a_linha_do_arrasto_em_o_que_mudou_diz_a_fonte_do_horario(navegador, pagina_cmd, tmp_path_factory):
+    """"chega às 1:15, 4,7 s depois (pelo caminho, velocidade medida)"; sem caminho, "(linha reta, velocidade medida)"."""
+    import re
+    linha = re.compile(r"^ropz sai (?:de .+ )?às \d:\d\d e vai até .+: chega às \d:\d\d, [\d,]+ s depois \((.+)\)\.$")
+    ctx, pg, _ = _abre_no_instante(navegador, pagina_cmd)
+    try:
+        pg.click("#rw-entrar")
+        _arrasta(pg, "ropz", dx=-150, dy=-20)
+        _espera_o_caminho(pg)
+        pg.wait_for_timeout(150)
+        itens = [l for l in pg.inner_text("#rw-mudou").split("\n") if l.startswith("ropz sai")]
+        assert _trechos(pg, "ropz")[0]["fonte"] == "caminho" and itens and linha.match(itens[0]).group(1) == "pelo caminho, velocidade medida", itens
+    finally:
+        ctx.close()
+    ctx, pg, _ = _abre_no_instante(navegador, pagina_cmd)      # menos de uma célula (64 u) do ponto de partida: a reta
+    try:
+        pg.click("#rw-entrar")
+        _arrasta(pg, "ropz", dx=3, dy=0)
+        _espera_o_caminho(pg)
+        pg.wait_for_timeout(150)
+        itens = [l for l in pg.inner_text("#rw-mudou").split("\n") if l.startswith("ropz sai")]
+        assert _trechos(pg, "ropz")[0]["fonte"] == "reta" and itens and linha.match(itens[0]).group(1) == "linha reta, velocidade medida", itens
+    finally:
+        ctx.close()
