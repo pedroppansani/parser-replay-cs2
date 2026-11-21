@@ -16,5 +16,5 @@
     var times = cfg.biblioteca && cfg.biblioteca.partidas_times && cfg.biblioteca.partidas_times[g.r.partida];      // os times, como a lista de Partidas ("FURIA × Vitality"); sem eles, o id
     var v = { i: g.i, n: g.n, lado: cmdLadoEscrito(g.lado), partida: times || g.r.partida, round: g.r.round, onde: g.onde, h: cmdDoRelogio(g.tSai), hc: g.tCai == null ? "" : cmdDoRelogio(g.tCai) };
     var texto = cmdT(g.tCai == null ? "granada_real_sem_voo" : "granada_real", v);
-    return g.levar ? texto + "; " + cmdT("granada_levar", { quem: g.quem, h: cmdDoRelogio(g.levar.chega) }) : texto;
+    return g.levar ? texto + "; " + cmdT(g.levar.via === "caminho" ? "granada_levar_caminho" : "granada_levar", { quem: g.quem, h: cmdDoRelogio(g.levar.chega) }) : texto;
   }

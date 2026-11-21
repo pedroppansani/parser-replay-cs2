@@ -55,6 +55,13 @@ def _sem_ids(x, mapa: dict | None = None):
     return x
 
 
+def _sem_tracos(r: dict) -> dict:
+    """O resultado sem o campo `tracos` do plano (PC2): sem o grafo de caminhos ele é sempre vazio, e o hash da PC1 continua valendo."""
+    if "plano" not in r or "tracos" not in r["plano"]:
+        return r
+    return {**r, "plano": {k: v for k, v in r["plano"].items() if k != "tracos"}}
+
+
 def _nomes(ctx: dict) -> list[str]:
     nomes = [p["nome"] for p in ctx["pontos"] if p["tipo"] != "bombsite"]
     nomes += [a["texto"] for a in ctx["areas"]]
@@ -160,6 +167,9 @@ def roda() -> dict:
     from playwright.sync_api import sync_playwright
     from scripts.build_tactics_page import build_html
     from scripts.comandos_contexto import contexto
+    if os.environ.get("PROVA_SEM_CAMINHOS"):      # PC2: a prancheta sem o grafo de caminhos (a linha reta de antes): tem de dar o hash geral da PC1
+        import scripts.build_tactics_page as bt
+        bt._caminhos = lambda mapa: None
     saida: dict = {"frases": {}, "buscas": {}, "tela": {}, "amostra": {}, "categorias": {}}
     if os.environ.get("PROVA_COMPLETO"):      # guarda o resultado inteiro de cada frase (fora do hash geral): para dizer QUAIS frases mudaram e como, não só quantas
         saida["completo"] = {}
@@ -207,7 +217,7 @@ def roda() -> dict:
                         r = _sem_ids(pg.evaluate(AVALIA, [frase, ctx, variante]))
                         conta(r)
                         chave = f"{mapa}|{arrumacao}|{i}|v{variante}|{frase}"
-                        saida["frases"][chave] = _hash(r)
+                        saida["frases"][chave] = _hash(_sem_tracos(r))      # PC2: o traço do plano (`tracos`) é campo novo do resultado; fica no "completo", fora do hash
                         if "completo" in saida:
                             saida["completo"][chave] = r
                         if len(saida["amostra"]) < 12 and "plano" in r and r["plano"]["ops"]:

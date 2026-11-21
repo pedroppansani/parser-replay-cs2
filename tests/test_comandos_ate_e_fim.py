@@ -9,7 +9,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 
 from tests.test_comandos_aba import _aplica  # noqa: E402,F401
 from tests.test_comandos_do_real import le, pg, ver  # noqa: E402,F401  (o leitor com os dados do round 23 da match_43)
-from tests.test_comandos_tempos import _escreve, _peca, _ponto  # noqa: E402,F401
+from tests.test_comandos_tempos import _escreve, _linha_dos_pontos, _peca, _ponto  # noqa: E402,F401
 from tests.test_comandos_tempos import _pagina as _pagina_da_prancheta  # noqa: E402,F401
 from tests.test_tactics_browser import contexto, interno, navegador  # noqa: E402,F401
 
@@ -200,7 +200,8 @@ def test_na_prancheta_agora_e_o_fim_do_comando_anterior_da_mesma_peca(contexto, 
     chegada = re.search(r"por volta de (\d+:\d\d)", linhas[0]).group(1)                           # onde o primeiro comando termina
     assert f"desde {chegada}" in linhas[1], linhas                                                           # o segundo começa aí, não no marcador (1:55)
     _aplica(pg)
-    assert _caminho(pg)[-1][0] == 70 and len({(x, y) for t, x, y in _caminho(pg) if t > 30}) == 1                  # chega ao meio, fica lá até 70 s: um lugar só
+    t_chega = 25 + _linha_dos_pontos("de_mirage", "Base TR", "Meio")[2][3]                                    # PC2: a peça anda pelo caminho (vários pontos); depois de chegar, um lugar só
+    assert _caminho(pg)[-1][0] == 70 and len({(x, y) for t, x, y in _caminho(pg) if t >= t_chega - 0.011}) == 1      # chega ao meio, fica lá até 70 s: um lugar só
     # outra peça no meio: o "agora" continua sendo o fim do comando da MESMA peça
     _escreve(pg, "tr 2 corre pro meio aos 1:30. tr 3 corre pra b aos 1:00. tr 2 segura o meio até 0:45")
     l3 = _linhas(pg)

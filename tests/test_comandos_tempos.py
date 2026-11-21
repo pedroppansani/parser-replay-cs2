@@ -51,6 +51,42 @@ def _linha_dos_pontos(mapa, nome_a, nome_b):
     return t, chave[(a["x"], a["y"])], next(r for r in t["pontos"] if r[0] == chave[(a["x"], a["y"])] and r[1] == chave[(b["x"], b["y"])]), a
 
 
+def _no_caminho(mapa, nome_a, nome_b, fracao):
+    """PC2: onde está quem vai do ponto A ao B depois de `fracao` do tempo: o caminho pelo mapa (a referência em Python), à velocidade constante pelo comprimento (3D)."""
+    import math
+    from scripts.caminhos.busca import Caminhos
+    from scripts.comandos_contexto import contexto as c
+    from scripts.pc0.exemplos import nos_por_nome
+    d = json.loads((RAIZ / "data" / "caminhos" / f"{mapa}.json").read_text(encoding="utf-8"))
+    nos = nos_por_nome(c(mapa, so_conferidos=True)["pontos"])
+    a, b = nos[nome_a][0], nos[nome_b][0]
+    r = Caminhos(d).caminho((a["x"], a["y"], d["z_pontos"][a["chave"]]), (b["x"], b["y"], d["z_pontos"][b["chave"]]))
+    falta = fracao * r["comprimento"]
+    for p, q in zip(r["pontos"], r["pontos"][1:]):
+        passo = math.dist(p, q)
+        if falta <= passo and passo > 0:
+            return [p[0] + (q[0] - p[0]) * falta / passo, p[1] + (q[1] - p[1]) * falta / passo]
+        falta -= passo
+    return list(r["pontos"][-1][:2])
+
+
+def _comprimento_do_caminho(mapa, nome_a, nome_b):
+    from scripts.caminhos.busca import Caminhos
+    from scripts.comandos_contexto import contexto as c
+    from scripts.pc0.exemplos import nos_por_nome
+    d = json.loads((RAIZ / "data" / "caminhos" / f"{mapa}.json").read_text(encoding="utf-8"))
+    nos = nos_por_nome(c(mapa, so_conferidos=True)["pontos"])
+    a, b = nos[nome_a][0], nos[nome_b][0]
+    return Caminhos(d).caminho((a["x"], a["y"], d["z_pontos"][a["chave"]]), (b["x"], b["y"], d["z_pontos"][b["chave"]]))["comprimento"]
+
+
+def _comprimento_entre_areas(mapa, a, b):
+    from scripts.caminhos.busca import Caminhos
+    d = json.loads((RAIZ / "data" / "caminhos" / f"{mapa}.json").read_text(encoding="utf-8"))
+    za, zb = d["z_areas"].get(a["nome"]), d["z_areas"].get(b["nome"])
+    return Caminhos(d).caminho((a["x"], a["y"], za), (b["x"], b["y"], zb))["comprimento"]
+
+
 def _caminho_do_ultimo_comando(pg):
     return interno(pg, "Object.values(S.e3.pecas).flatMap(p => p.pontos).filter(pt => pt.caminho).map(pt => [pt.t, Math.round(pt.x), Math.round(pt.y)])")
 
@@ -123,8 +159,7 @@ def test_a_peca_que_ainda_anda_parte_do_ponto_por_onde_passava(contexto, tmp_pat
     _escreve(pg, "tr 2 corre pro meio aos 1:30 e joga smoke na b aos 1:25")
     _aplica(pg)
     g = interno(pg, "Object.values(S.e3.granadas)[0]")
-    f = 5 / linha[3]
-    esperado = [a["x"] + (meio["x"] - a["x"]) * f, a["y"] + (meio["y"] - a["y"]) * f]
+    esperado = _no_caminho("de_mirage", "Base TR", "Meio", 5 / linha[3])      # PC2: a peça passa pelo caminho, não pela reta
     assert abs(g["t"] - 30) < 0.011 and abs(g["origem"][0] - esperado[0]) < 2 and abs(g["origem"][1] - esperado[1]) < 2, (g["origem"], esperado)
 
 
@@ -137,9 +172,8 @@ def test_um_segundo_comando_no_meio_da_corrida_corta_o_caminho_e_segue_dali(cont
     _aplica(pg)
     pts = _caminho_do_ultimo_comando(pg)
     assert [p[0] for p in pts] == sorted(p[0] for p in pts)                                  # uma linha do tempo só, sem volta
-    f = 5 / linha[3]
     corte = next(p for p in pts if abs(p[0] - 30) < 0.011)                                   # o ponto por onde ela passava aos 1:25
-    assert abs(corte[1] - (a["x"] + (meio["x"] - a["x"]) * f)) < 2
+    assert abs(corte[1] - _no_caminho("de_mirage", "Base TR", "Meio", 5 / linha[3])[0]) < 2      # PC2: pelo caminho, não pela reta
     assert not any(abs(p[1] - meio["x"]) < 2 and abs(p[2] - meio["y"]) < 2 for p in pts)     # ela não chegou ao meio: o caminho foi cortado
     assert interno(pg, "I.problemas(JSON.parse(JSON.stringify(S.doc)), 1)") == []
 
@@ -169,16 +203,15 @@ def test_o_arquivo_dos_tempos_carrega_so_ao_abrir_a_aba_e_a_falha_cai_para_o_est
 def test_o_estimado_e_um_piso_andando_usa_a_velocidade_do_jeito_e_correndo_o_teto(contexto, tmp_path_factory):
     import math
     t, ka, linha, a = _linha_dos_pontos("de_mirage", "Base TR", "Meio")
-    meio = _ponto("de_mirage", "Meio")
-    reta = math.hypot(meio["x"] - a["x"], meio["y"] - a["y"])
+    comprimento = _comprimento_do_caminho("de_mirage", "Base TR", "Meio")
     pg = _pagina(contexto, tmp_path_factory)
     _peca(pg, a["x"], a["y"])
-    _escreve(pg, "tr 2 anda até o meio aos 1:30")                                           # o corpus só mede quem corre: andando é estimado
+    _escreve(pg, "tr 2 anda até o meio aos 1:30")                                           # o corpus só mede quem corre: andando é estimado, agora pelo caminho (PC2)
     texto = pg.locator("#pr-cmd-entendi li").all_inner_texts()[0]
-    assert "chega não antes de" in texto and "estimado: linha reta; o caminho real costuma ser mais longo" in texto and "tempo real" not in texto
+    assert "chega por volta de" in texto and "estimado pelo caminho" in texto and "linha reta" not in texto and "tempo real" not in texto
     assert "fator" not in texto and "sem correção" not in texto and "0,96" not in texto
     _aplica(pg)
-    assert abs(_caminho_do_ultimo_comando(pg)[-1][0] - (25 + reta / interno(pg, "I.velocidade(null, 'andando')"))) < 0.02     # a velocidade constante de andar
+    assert abs(_caminho_do_ultimo_comando(pg)[-1][0] - (25 + comprimento / interno(pg, "I.velocidade(null, 'andando')"))) < 0.02     # a velocidade constante de andar, pelo comprimento do caminho
 
 
 def test_correndo_sem_par_com_amostra_o_piso_usa_o_teto_de_250(contexto, tmp_path_factory):
@@ -190,10 +223,10 @@ def test_correndo_sem_par_com_amostra_o_piso_usa_o_teto_de_250(contexto, tmp_pat
     _peca(pg, areas[0]["x"], areas[0]["y"])
     _escreve(pg, f"tr 2 corre pro {areas[1]['nome']} aos 1:30")
     texto = pg.locator("#pr-cmd-entendi li").all_inner_texts()[0]
-    assert "chega não antes de" in texto and "bem mais quando contorna paredes" in texto and "poucos dados" not in texto
+    assert "chega por volta de" in texto and "estimado pelo caminho" in texto and "poucos dados" not in texto      # PC2: Overpass não tem tempo real, mas tem a malha do jogo
     _aplica(pg)
-    reta = math.hypot(areas[1]["x"] - areas[0]["x"], areas[1]["y"] - areas[0]["y"])
-    assert abs(_caminho_do_ultimo_comando(pg)[-1][0] - (25 + reta / 250.0)) < 0.02
+    comprimento = _comprimento_entre_areas("de_overpass", areas[0], areas[1])
+    assert abs(_caminho_do_ultimo_comando(pg)[-1][0] - (25 + comprimento / 250.0)) < 0.02
 
 
 def _ops_sem_ids(pg):

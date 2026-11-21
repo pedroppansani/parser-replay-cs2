@@ -19,8 +19,11 @@ RAIO_DA_AREA_U = 200.0
 PESO_DO_Z = 0.7
 GRADE_U = 128      # a quadrícula do índice espacial (u)
 PASSO_DO_FIO_U = 16.0
+DZ_ENTRE_ANDARES_U = 150.0      # a diferença de altura a partir da qual os dois pontos contam como "entre andares" (a mesma que a avaliação da PC1 usa)
+JANELA_ENTRE_ANDARES = 48      # entre andares só a malha, com o fio olhando mais longe (a janela de 16 piorava a Nuke; medida no PC2, nota 70)
 JANELA_DO_FIO = 16      # quantos pontos adiante o fio olha de cada vez (a conta do fio cresce com o quadrado do trecho; 16 mantém o erro e a consulta abaixo de 50 ms com a CPU 4x mais lenta)
-QUEDA_U = 40.0
+DEGRAU_U = 18.0      # a altura de um degrau do jogo: descer até isso (ou nada) numa ligação de um sentido só não é queda
+QUEDA_U = 64.0      # uma descida de mais que isso é queda; abaixo (escada, degrau) só se a ligação existir num sentido só
 VELOCIDADE_U_S = 250.0
 
 
@@ -74,13 +77,13 @@ class Caminhos:
                 neg = True
         return not (pos and neg)
 
-    def no_do_ponto(self, x: float, y: float, z: float | None) -> int | None:
-        """A célula do corpus mais perto (até `RAIO_DA_CELULA_U`); sem ela, a área da malha que contém o ponto (a de altura mais perto); sem ela, a área de centro mais perto (até `RAIO_DA_AREA_U`)."""
+    def no_do_ponto(self, x: float, y: float, z: float | None, so_malha: bool = False) -> int | None:
+        """A célula do corpus mais perto (até `RAIO_DA_CELULA_U`); sem ela, a área da malha que contém o ponto (a de altura mais perto); sem ela, a área de centro mais perto (até `RAIO_DA_AREA_U`). `so_malha` pula as células."""
         melhor, dm = None, RAIO_DA_CELULA_U
         gx, gy = int(x // GRADE_U), int(y // GRADE_U)
         for ax in range(gx - 1, gx + 2):
             for ay in range(gy - 1, gy + 2):
-                for i in self._grade_c.get((ax, ay), []):
+                for i in ([] if so_malha else self._grade_c.get((ax, ay), [])):
                     d = math.hypot(self.px[i] - x, self.py[i] - y) + (0 if z is None else abs(self.pz[i] - z) * PESO_DO_Z)
                     if d < dm:
                         melhor, dm = i, d
@@ -99,7 +102,7 @@ class Caminhos:
                         melhor, dm = i, d
         return melhor
 
-    def _rota(self, a: int, b: int) -> list[int] | None:
+    def _rota(self, a: int, b: int, so_malha: bool = False) -> list[int] | None:
         g = {a: 0.0}
         pai: dict[int, int] = {}
         fila = [(self._dist(a, b), 0.0, a)]
@@ -115,6 +118,8 @@ class Caminhos:
                     r.append(pai[r[-1]])
                 return r[::-1]
             for v in self.adj[u]:
+                if so_malha and v < self.nc:
+                    continue
                 nd = d + self._peso(u, v)
                 if nd < g.get(v, math.inf):
                     g[v] = nd
@@ -131,22 +136,56 @@ class Caminhos:
                 return False
         return True
 
-    def _puxa_o_fio(self, pts: list[tuple], areas: set[int]) -> list[tuple]:
+    def _puxa_o_fio(self, pts: list[tuple], areas: set[int], janela: int = JANELA_DO_FIO) -> list[tuple]:
         fora, i = [pts[0]], 0
         while i < len(pts) - 1:
-            j = min(len(pts) - 1, i + JANELA_DO_FIO)
+            j = min(len(pts) - 1, i + janela)
             while j > i + 1 and not self._visivel(areas, pts[i], pts[j]):
                 j -= 1
             fora.append(pts[j])
             i = j
         return fora
 
+    def _quedas(self, rota: list[int]) -> list[list[float]]:
+        """Onde a rota CAI (decisão do Pedro na PC2): uma ligação que só existe num sentido (sem a volta no grafo) e desce mais que um degrau (`DEGRAU_U`), ou uma descida acima de `QUEDA_U`; escada e degrau (ligações de ida e volta) não são queda.
+        Quedas seguidas na rota viram um marcador só, no meio delas."""
+        marcas, grupo = [], []
+
+        def fecha() -> None:
+            if grupo:
+                a, b = grupo[0][0], grupo[-1][1]
+                marcas.append([(self.px[a] + self.px[b]) / 2, (self.py[a] + self.py[b]) / 2, (self.pz[a] + self.pz[b]) / 2])
+                grupo.clear()
+        for u, v in zip(rota, rota[1:]):
+            dz = self.pz[v] - self.pz[u]
+            if dz <= -QUEDA_U or (dz < -DEGRAU_U and u not in self.adj[v]):
+                grupo.append((u, v))
+            else:
+                fecha()
+        fecha()
+        return marcas
+
+    def _entre_andares(self, p: tuple, q: tuple, a: int, b: int) -> bool:
+        """Os dois pontos estão em andares diferentes? Vale o z do ponto; sem ele, o do nó mais perto."""
+        if self.split is None:      # só os mapas de dois andares (Nuke, Train, Vertigo): nos outros a diferença de altura é rampa e o corpus acerta mais
+            return False
+        zp = p[2] if p[2] is not None else self.pz[a]
+        zq = q[2] if q[2] is not None else self.pz[b]
+        return abs(zp - zq) >= DZ_ENTRE_ANDARES_U or (zp < self.split) != (zq < self.split)
+
     def caminho(self, p: tuple, q: tuple, fio: bool = True) -> dict | None:
-        """`p` e `q` = (x, y, z ou None). Devolve {"pontos", "comprimento" (u), "fonte" ("corpus", "malha" ou "mista"), "nos" (os índices dos nós da rota), "quedas" (índices dos trechos que descem {QUEDA_U} u ou mais)} ou None."""
+        """`p` e `q` = (x, y, z ou None). Devolve {"pontos", "comprimento" (u), "fonte" ("corpus", "malha" ou "mista"), "nos" (os índices dos nós da rota), "quedas" (um [x, y, z] por queda: ligação que só existe descendo, ou descida acima de {QUEDA_U} u; quedas seguidas viram uma só)} ou None."""
         a, b = self.no_do_ponto(*p), self.no_do_ponto(*q)
         if a is None or b is None:
             return None
-        rota = self._rota(a, b)
+        entre = self._entre_andares(p, q, a, b)
+        rota = None
+        if entre:      # entre andares a malha sozinha (as células do corpus não cruzam o andar), com o fio de janela maior; sem rota só por ela, o grafo junto
+            am, bm = self.no_do_ponto(*p, so_malha=True), self.no_do_ponto(*q, so_malha=True)
+            rota = self._rota(am, bm, so_malha=True) if am is not None and bm is not None else None
+            entre = rota is not None
+        if rota is None:
+            rota = self._rota(a, b)
         if rota is None:
             return None
         centros = [(self.px[i], self.py[i], self.pz[i]) for i in rota]
@@ -167,9 +206,9 @@ class Caminhos:
                 m += 1
             trecho = pts[k:m + 1]
             areas = {nos_de[j] - self.nc for j in range(k, m + 1)}
-            saida.extend(self._puxa_o_fio(trecho, areas) if fio and len(trecho) > 2 else trecho)
+            saida.extend(self._puxa_o_fio(trecho, areas, JANELA_ENTRE_ANDARES if entre else JANELA_DO_FIO) if fio and len(trecho) > 2 else trecho)
             k = m + 1
         comp = sum(math.dist(saida[i], saida[i + 1]) for i in range(len(saida) - 1))
         tem_c, tem_a = any(i < self.nc for i in rota), any(i >= self.nc for i in rota)
         return {"pontos": [list(x) for x in saida], "comprimento": comp, "fonte": "mista" if tem_c and tem_a else "corpus" if tem_c else "malha", "nos": rota,
-                "quedas": [i for i in range(len(saida) - 1) if saida[i + 1][2] - saida[i][2] <= -QUEDA_U]}
+                "quedas": self._quedas(rota)}

@@ -42,6 +42,7 @@
       ctx.beginPath(); ctx.arc(o[0], o[1], 5, 0, 2 * Math.PI); ctx.fill();
     }
     if (editando && S.caminho) desenhaCaminho();
+    if (editando) desenhaTracosDoPlano();
     var ant = editando && S.passo > 0 && noMarco() ? quadro(S.passo - 1) : null;
     S.ultimaChegada = null;
     desenhaChegada();
@@ -212,6 +213,33 @@
   function alca(c, yaw) {
     var t = MapCore.anguloDeTela(yaw), d = MapCore.PONTA_DISTANCIA * ESCALA_PECA;
     return [c[0] + Math.cos(t) * d, c[1] + Math.sin(t) * d];
+  }
+
+  /** O traço do plano dos comandos (PC2): a polilinha do caminho pelo mapa de cada peça que anda, tracejada como o caminho em construção, com "↓" no meio de cada queda; o do outro andar fica esmaecido. */
+  function desenhaTracosDoPlano() {
+    var tr = typeof Cmd !== "undefined" && Cmd && Cmd.tracos;
+    if (!tr || !tr.length) return;
+    ctx.save();
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    [["contorno", 5.5, []], ["tinta-mapa", 2.5, [6, 5]]].forEach(function (estilo) {      // um contorno escuro por baixo (o traço lê sobre qualquer radar) e o tracejado por cima
+      ctx.strokeStyle = MapCore.token(estilo[0]); ctx.lineWidth = estilo[1]; ctx.setLineDash(estilo[2]);
+      tr.forEach(function (t) {
+        var pts = t.pontos;
+        for (var i = 0; i + 1 < pts.length; i++) {
+          var a = jogoParaPixel(pts[i][0], pts[i][1]), b = jogoParaPixel(pts[i + 1][0], pts[i + 1][1]);
+          ctx.globalAlpha = alfaDoAndar(nivelDoZ(pts[i][2]));
+          ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+        }
+      });
+    });
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+    tr.forEach(function (t) {
+      t.quedas.forEach(function (q) {      // o marcador da queda (uma ligação que só desce, ou descida acima de 64 u; seguidas, um só)
+        var c = jogoParaPixel(q[0], q[1]);
+        MapCore.rotulo("↓", c[0], c[1], { fonte: "num", dy: 0, prioridade: 3 });
+      });
+    });
+    ctx.restore();
   }
 
   function desenhaBusca() {

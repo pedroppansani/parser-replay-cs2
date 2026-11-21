@@ -23,3 +23,10 @@
 - **Sem caminho** (um ponto sem célula nem área, ou um mapa sem malha e sem partida): volta a reta, "estimado: linha reta".
 - **Onde mora:** `data/caminhos/<mapa>.json` (`scripts/build_caminhos.py`; o site entrega `caminhos/<mapa>.js`), a busca em `dashboard/web/comandos/caminho.js` (pura, a mesma para a prancheta e o Reescrever) e a de
   referência em `scripts/caminhos/busca.py`; `tests/test_caminhos.py` prova que fazem o mesmo (diferença de 0,01 u) e que a consulta fica abaixo de 50 ms com a CPU 4x mais lenta.
+- **PC2 (a prancheta):** a aba Comandos passa a andar pelo caminho. Entre andares (só nos mapas de dois andares: Nuke, Train, Vertigo; dois pontos a 150 u de altura ou mais, ou de lados diferentes do andar) a busca usa a
+  MALHA SOZINHA, com o fio olhando até 48 pontos adiante (a janela de 16 piorava a Nuke); sem rota só pela malha, cai no grafo junto. Erro mediano contra o tempo real nos 24 pares da Nuke entre andares: 23,8% (31,4% com o
+  grafo junto, 26,5% da reta); Nuke inteira 10,8%. Deslocamento menor que uma célula (64 u) não busca caminho (a peça já está lá).
+  A peça anda a velocidade constante pelos pontos do caminho (os da `cria_caminho`, sem operação nova); o tempo real da C3 continua primeira fonte (a polilinha é esticada até a chegada real); sem tempo real, o comprimento
+  do caminho na velocidade do jeito de andar ("estimado pelo caminho"); sem caminho, a reta ("estimado: linha reta"). A granada usa o caminho até o lugar de saída ("Levar até lá", "Jogar às H?"). O traço do plano
+  (tracejado, "↓" nas quedas) aparece no mapa quando o plano é entendido e fica depois do Aplicar até a tática mudar; o crédito da malha (decisão 69) aparece na página da prancheta quando o grafo carrega.
+  Os movimentos manuais (arrastar, passos da linha do tempo) continuam em reta.

@@ -190,7 +190,7 @@ def test_corrida_que_chega_depois_do_horario_pede_confirmacao_e_a_granada_sai_qu
     _escreve(pg, "tr 2 joga smoke no janelão aos 1:52")                                                      # 3 s depois do início: ninguém chega ao ponto de saída
     pg.click("[data-escolha=levar]")
     texto = pg.inner_text("#pr-cmd-pergunta-granada")
-    assert "só chega ao lugar de saída" in texto and "não antes de" in texto and "Jogar às " in texto, texto
+    assert "só chega ao lugar de saída" in texto and "por volta das" in texto and "estimado pelo caminho" in texto and "Jogar às " in texto, texto      # PC2: pelo caminho, não "não antes de"
     assert pg.is_disabled("#pr-cmd-aplicar")
     pg.click("[data-escolha=tarde]")
     assert pg.is_enabled("#pr-cmd-aplicar")

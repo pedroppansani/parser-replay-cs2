@@ -98,6 +98,8 @@ input[type=number] { flex: 0 0 72px; }
                  line-height: var(--toque); text-align: center; }
 .pr-ficha.arrastando { cursor: grabbing; outline: 2px solid var(--tinta); }
 .pr-dica, .pr-meta { color: var(--tinta-2); margin: 4px 0; }
+.pr-credito { color: var(--tinta-2); font-size: var(--t-sm); margin: 12px 16px 16px; max-width: 72ch; }      /* o crédito da malha do jogo (PC2, decisão 69): aparece quando o caminho foi carregado */
+.pr-credito[hidden] { display: none; }
 .pr-alerta { color: var(--aviso); margin: 6px 0; }
 .pr-alerta::before, #pr-aviso::before { content: "▲ "; }
 .pr-cmd { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0; }
