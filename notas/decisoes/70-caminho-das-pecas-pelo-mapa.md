@@ -30,3 +30,8 @@
   do caminho na velocidade do jeito de andar ("estimado pelo caminho"); sem caminho, a reta ("estimado: linha reta"). A granada usa o caminho até o lugar de saída ("Levar até lá", "Jogar às H?"). O traço do plano
   (tracejado, "↓" nas quedas) aparece no mapa quando o plano é entendido e fica depois do Aplicar até a tática mudar; o crédito da malha (decisão 69) aparece na página da prancheta quando o grafo carrega.
   Os movimentos manuais (arrastar, passos da linha do tempo) continuam em reta.
+- **PC3 (o Reescrever):** a peça editada ANDA pela polilinha do caminho (`partida/10-reescrever.js`): arrastos (com as várias paradas da P2c, o corte e o Desfazer), comandos (o plano entrega a polilinha em `plano.tracos`) e a corrida até o lugar de saída
+  da granada ("Levar até lá"). O horário continua sendo o que a peça faz (a regra da CR2): o tempo é o comprimento do caminho na velocidade medida da arma e do jeito de andar, sem o tempo real da C3; o texto diz "(pelo caminho, velocidade medida)" e,
+  sem caminho (o grafo não carregou, ou menos de uma célula, 64 u, ou um destino fora de qualquer área), "(linha reta, velocidade medida)". O "↓" das quedas é o da PC2 (degrau de 18 u não marca), no traço da sua versão. Os vereditos da morte real e o
+  aviso "não está lá nessa hora" usam o horário pelo caminho. O grafo só é pedido no primeiro arrasto ou comando dentro do Reescrever (nunca ao abrir a partida); o crédito da malha (decisão 69) entra no rodapé da partida quando ele é usado.
+  A troca de andar (Nuke) continua recusada, com o texto de antes (cartão PC3b).

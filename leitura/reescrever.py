@@ -52,8 +52,10 @@ TEXTOS_DO_MODO = {
     "breve_2": "Compartilhar por link",
     "breve_3": "Salvar no grupo",
     "mudou_nada": "Nada ainda: mova uma peça.",
-    "mudou_move": "{nome} sai de {de} às {relogio} e vai até {para}: chega às {chega}, {seg} s depois.",      # {para}: o lugar (regra de nomes da C3) ou "o ponto marcado"
-    "mudou_move_sem_lugar": "{nome} sai às {relogio} e vai até {para}: chega às {chega}, {seg} s depois.",
+    "mudou_move": "{nome} sai de {de} às {relogio} e vai até {para}: chega às {chega}, {seg} s depois ({fonte}).",      # {para}: o lugar (regra de nomes da C3) ou "o ponto marcado"
+    "mudou_move_sem_lugar": "{nome} sai às {relogio} e vai até {para}: chega às {chega}, {seg} s depois ({fonte}).",
+    "fonte_caminho": "pelo caminho, velocidade medida",      # PC3: de onde veio o horário da linha do arrasto, como no cartão dos comandos
+    "fonte_reta": "linha reta, velocidade medida",
     "mudou_ponto_marcado": "o ponto marcado",
     "mudou_morreu": "No real, {nome} morreu para {matador} às {relogio}. Na sua versão, o site não refaz esse duelo.",
     "mudou_d3": "No real, {nome} matou {vitima} às {relogio}. Na sua versão {nome} saiu do lugar, mas a morte acontece como no real: o site não refaz o duelo.",
@@ -159,4 +161,11 @@ TEXTOS_DO_MODO = {
     "cmd_mudou": "Comando: {linha}",
     "cmd_quem": "{nick} ({lado} {num})",
     "cmd_chega": "chega às {h} (linha reta, velocidade medida)",
+    "cmd_chega_caminho": "chega às {h} (pelo caminho, velocidade medida)",
+    "cmd_granada_levar_caminho": "antes disso o {quem} corre até o ponto de saída, chegando às {h} (pelo caminho, velocidade medida)",
+    "cmd_gr_tarde_caminho": "{quem} só chega ao lugar de saída {i} de {n} ({onde}) por volta das {h} (pelo caminho, velocidade medida). Jogar às {h}?",
+    "mudou_troca_cmd_levar_caminho": "Antes disso, {nome} corre até o lugar de saída, chegando às {saida} (pelo caminho, velocidade medida).",
+    "cmd_carregando_caminhos": "Carregando os caminhos do mapa…",
+    "cmd_caminhos_falhou": "Os caminhos do mapa não carregaram: os tempos abaixo são em linha reta, na velocidade medida. Recarregue a página para tentar de novo.",
+    "credito_caminhos": "Caminhos derivados dos arquivos de navegação do CS2 (Valve), uso não comercial.",
 }

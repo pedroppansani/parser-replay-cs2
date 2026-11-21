@@ -53,6 +53,8 @@ def escreve(destino: Path, mapas: list[str]) -> list[str]:
         (destino / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(WEB / origem, destino / rel)
         escritos.append(rel)
+    from scripts.build_caminhos import escreve as escreve_caminhos      # o caminho pelo mapa (PC3): o módulo e o grafo de cada mapa, pedidos só no primeiro arrasto ou comando
+    escritos += escreve_caminhos(destino)
     for mapa in mapas:
         js = contexto_js(mapa)
         if js is not None:

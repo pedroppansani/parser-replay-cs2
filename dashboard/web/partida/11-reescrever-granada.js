@@ -328,7 +328,7 @@
       // a peça foi arrastada depois do comando e na hora do arremesso não está no lugar de saída: a troca fica, a frase avisa
       var og = origemDaTroca(t), pq = N.posicaoNoQuadro(n.by, f0De(t)), sai = lugarVisto(og[0], og[1], nivel);
       if (Math.hypot(pq.x - og[0], pq.y - og[1]) > FORA_DO_LUGAR_U) texto += N.formata(sai ? TX.mudou_troca_cmd_fora : TX.mudou_troca_cmd_fora_sem_nome, { tipo: base.tipo, saida: base.saida, sai_de: sai || "", nome: n.by });
-      return t.levar ? texto + " " + N.formata(TX.mudou_troca_cmd_levar, base) : texto;
+      return t.levar ? texto + " " + N.formata(TX[t.via === "caminho" ? "mudou_troca_cmd_levar_caminho" : "mudou_troca_cmd_levar"], base) : texto;      // PC3: "pelo caminho" quando a corrida até a saída seguiu o caminho
     }
     function frases() {
       return trocas.map(function (t) {
