@@ -127,7 +127,12 @@
       recalcula(); desenha();
       if (no_cartao) foca(); else mostra();
     }
-    function aoCaminhos() { if (!estado.leitura) { desenha(); return; } recalcula(); desenha(); }      // o grafo chegou (ou falhou): o cartão refaz a conta, com o caminho (ou, se falhou, em linha reta com o aviso)
+    function aoCaminhos() {      // o grafo chegou (ou falhou): o cartão refaz a conta, com o caminho (ou, se falhou, em linha reta com o aviso), e o que estava à vista continua à vista (como na biblioteca)
+      if (!estado.leitura) { desenha(); return; }
+      var a = document.activeElement, no_cartao = !a || a === document.body || cartao.contains(a) || a === P.entender;
+      recalcula(); desenha();
+      if (no_cartao) foca(); else mostra();
+    }
     function recalcula() {
       var l = estado.leitura; estado.plano = null; estado.vereds = []; estado.grv = []; estado.grPend = null; estado.escolhidas = {}; fins = {}; lancs = [];
       if (!l) return;
