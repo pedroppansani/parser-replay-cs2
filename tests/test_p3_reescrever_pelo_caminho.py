@@ -262,3 +262,25 @@ def test_a_linha_do_arrasto_em_o_que_mudou_diz_a_fonte_do_horario(navegador, pag
         assert _trechos(pg, "ropz")[0]["fonte"] == "reta" and itens and linha.match(itens[0]).group(1) == "linha reta, velocidade medida", itens
     finally:
         ctx.close()
+
+
+ATRASA_O_GRAFO = """() => { const orig = Node.prototype.appendChild;
+  Node.prototype.appendChild = function (n) { if (n && n.tagName === 'SCRIPT' && /caminhos\//.test(n.src || '')) { const self = this; setTimeout(() => orig.call(self, n), 800); return n; } return orig.call(this, n); }; }"""
+
+
+def test_o_grafo_chegando_depois_do_entender_nao_tira_o_veredito_de_vista(navegador, pagina_cmd):
+    """O grafo chega DEPOIS de o cartão mostrar o veredito (rede lenta, como no CI): o cartão refaz a conta e o bloco continua à vista (a rolagem do cartão não volta ao topo)."""
+    from tests.test_reescrever_comandos import _entende_sem_rolar
+    ctx, pg, _ = _abre_no_instante(navegador, pagina_cmd, 1366, 657)
+    try:
+        pg.evaluate(ATRASA_O_GRAFO)
+        _abre_secao(pg)
+        _entende_sem_rolar(pg, "ZywOo roda pra B aos 0:50")
+        assert pg.evaluate("window.__reescrever().caminhos") == "carregando" and pg.evaluate("document.getElementById('rw-cmd-cartao').scrollTop") > 0
+        pg.wait_for_function("() => window.__reescrever().caminhos === 'pronta'", timeout=10000)
+        pg.wait_for_timeout(200)
+        r = pg.evaluate("""() => { const c = document.getElementById('rw-cmd-cartao'), b = c.querySelector('[data-codigo="comeca_depois_da_morte"]'), k = c.getBoundingClientRect(), q = b.getBoundingClientRect();
+            return { rolagem: c.scrollTop, topo: q.top - k.top, fim: q.bottom - k.top, altura: c.clientHeight, max: c.scrollHeight - c.clientHeight }; }""")
+        assert r["rolagem"] > 0 and r["topo"] >= 0 and (r["topo"] <= 12 or r["rolagem"] >= r["max"] - 1) and r["fim"] <= r["altura"], r      # o bloco inteiro à vista: no alto do cartão, ou o cartão rolado até o fim
+    finally:
+        ctx.close()
