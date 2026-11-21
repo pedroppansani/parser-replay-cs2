@@ -59,25 +59,71 @@
       return (modo && TX.velocidade.modos && TX.velocidade.modos[arma][modo]) || TX.velocidade[arma];
     }
     function modoValido(m) { return m && m !== "correndo" && TX.velocidade.modos && TX.velocidade.modos.rifle[m] ? m : undefined; }
-    function copiaParada(pa) { var o = { f: pa.f, x: pa.x, y: pa.y }, m = modoValido(pa.modo); if (m) o.modo = m; return o; }
+    function copiaParada(pa) { var o = { f: pa.f, x: pa.x, y: pa.y }, m = modoValido(pa.modo); if (m) o.modo = m; if (pa.rota) { o.rota = pa.rota; o.quedas = pa.quedas; } return o; }      // `rota`: a polilinha do caminho que o plano de um comando já calculou (PC3)
+
+    /* ---------- o caminho pelo mapa (PC3, decisão 70): a peça editada ANDA pela polilinha do caminho entre as paradas ----------
+       O grafo do mapa (`comandos/caminho.js` e `caminhos/<mapa>.js`) só é pedido no primeiro arrasto ou comando dentro do Reescrever, nunca ao abrir a partida. Até chegar (ou sem grafo, ou
+       onde não há caminho) vale a linha reta na velocidade medida, como antes. Quem põe a parada por um comando traz a polilinha que o plano calculou (`rota`); o arrasto a calcula aqui. */
+    var Cam = { estado: "nao", mod: null }, aoCaminhos = [];      // nao | carregando | pronta | erro | sem (o mapa não tem grafo)
+    function poeCredito() {      // a linha do crédito da malha do jogo no rodapé, na primeira vez que o caminho é usado (decisão 69)
+      var rod = document.getElementById("foot");
+      if (!rod || rod.querySelector(".rw-credito") || !TX.credito_caminhos) return;
+      rod.appendChild(novo("p", "rw-credito", TX.credito_caminhos));
+    }
+    function pedeCaminhos(depois) {      // `depois`: o que fazer quando o grafo chegar (ou falhar); sem grafo no mapa não faz nada
+      var C = TX.caminhos;
+      if (depois) aoCaminhos.push(depois);
+      if (!C) { Cam.estado = "sem"; return chama(); }
+      if (Cam.estado === "pronta" || Cam.estado === "erro" || Cam.estado === "sem") return chama();
+      if (Cam.estado === "carregando") return;
+      Cam.estado = "carregando";
+      function fim(ok) { Cam.estado = ok ? "pronta" : "erro"; if (ok) { poeCredito(); recalculaTodas(); atualizaBanco(true); draw(); } chama(); }
+      var antes = window.__recebeCaminhos;
+      window.__recebeCaminhos = function (d) { window.__recebeCaminhos = antes; try { Cam.mod = CaminhoDosMapas.cria(d); fim(true); } catch (e) { fim(false); } };
+      function poe(src, ok) { var sc = document.createElement("script"); sc.onload = function () { if (sc.parentNode) sc.parentNode.removeChild(sc); if (ok) ok(); }; sc.onerror = function () { if (sc.parentNode) sc.parentNode.removeChild(sc); window.__recebeCaminhos = antes; fim(false); }; sc.src = src; document.body.appendChild(sc); }
+      if (typeof CaminhoDosMapas === "undefined") poe(C.modulo, function () { poe(C.arquivo); }); else poe(C.arquivo);
+      function chama() { var l = aoCaminhos; aoCaminhos = []; l.forEach(function (f) { f(); }); }
+    }
+    reescrever.caminhos = { pede: pedeCaminhos, estado: function () { return Cam.estado; }, mod: function () { return Cam.mod; } };
+    function rotaDoArrasto(nome, ax, ay, bx, by) {      // o caminho de a até b, na altura em que a peça está; null = sem caminho (a reta)
+      if (!Cam.mod) return null;
+      var nivel = andarDaPeca(nome), r = Cam.mod.entre({ x: ax, y: ay, nivel: nivel }, { x: bx, y: by, nivel: nivel });
+      if (!r) return null;
+      var corte = Cam.mod.andarZ;      // a troca de andar ainda não existe no Reescrever (cartão PC3b): um caminho que sai do andar da peça vale como sem caminho
+      if (corte !== null && r.pontos.some(function (q) { return (q[2] < corte) !== (r.pontos[0][2] < corte); })) return null;
+      return r;
+    }
+    function polilinha(pts, ax, ay, bx, by) {      // a rota com as pontas exatamente em a e b, e o comprimento (3D, como a busca) de cada trecho
+      var q = pts.map(function (p) { return [p[0], p[1], p[2] === undefined || p[2] === null ? 0 : p[2]]; });
+      q[0] = [ax, ay, q[0][2]]; q[q.length - 1] = [bx, by, q[q.length - 1][2]];
+      var cum = [0], k;
+      for (k = 1; k < q.length; k++) cum.push(cum[k - 1] + Math.sqrt(Math.pow(q[k][0] - q[k - 1][0], 2) + Math.pow(q[k][1] - q[k - 1][1], 2) + Math.pow(q[k][2] - q[k - 1][2], 2)));
+      return { pts: q, cum: cum };
+    }
     function realEm(nome, f) {      // onde o real está no quadro f (fracionário): a mesma conta com que o replay desenha
       var p = pecas.filter(function (q) { return q.p.name === nome; })[0].p, i0 = Math.floor(f), i1 = Math.min(cur.frames - 1, i0 + 1), tt = f - i0;
       return tt === 0 || !p.alive[i0] || !p.alive[i1] ? [p.x[i0], p.y[i0]] : smoothPos(p, i0, i1, tt);
     }
-    function naReta(sg, quadro) {      // a peça no trecho `sg` no quadro dado (>= a partida dele): na reta, e parada na chegada
-      var el = Math.max(0, (quadro - sg.f0) / R.sample_hz), f = sg.dur > 0 ? Math.min(1, el / sg.dur) : 1;
-      return { x: sg.ax + (sg.bx - sg.ax) * f, y: sg.ay + (sg.by - sg.ay) * f, f: f };
+    function naReta(sg, quadro) {      // a peça no trecho `sg` no quadro dado (>= a partida dele): pela polilinha do caminho (ou na reta, sem ela), e parada na chegada
+      var el = Math.max(0, (quadro - sg.f0) / R.sample_hz), f = sg.dur > 0 ? Math.min(1, el / sg.dur) : 1, alvo = f * sg.dc, pts = sg.pts, cum = sg.cum, k = 1;
+      while (k < pts.length - 1 && cum[k] < alvo) k++;
+      var a = pts[k - 1], b = pts[k], seg = cum[k] - cum[k - 1], g = seg > 0 ? Math.min(1, Math.max(0, (alvo - cum[k - 1]) / seg)) : 1;
+      return { x: a[0] + (b[0] - a[0]) * g, y: a[1] + (b[1] - a[1]) * g, f: f, rumo: Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI };
     }
     function recalcula(nome) {
       var lista = [];
       trilhas[nome].forEach(function (pa, k) {
         var v = velocidadeDe(nome, pa.modo);      // cada parada anda no jeito dela
         var a = k === 0 ? realEm(nome, pa.f) : naReta(lista[k - 1], pa.f), ax = k === 0 ? a[0] : a.x, ay = k === 0 ? a[1] : a.y;
-        var d = Math.hypot(pa.x - ax, pa.y - ay), dur = d / v;
-        lista.push({ f0: pa.f, ax: ax, ay: ay, bx: pa.x, by: pa.y, d: d, dur: dur, f1: pa.f + dur * R.sample_hz });
+        var d = Math.hypot(pa.x - ax, pa.y - ay), r = null, pl, dur;
+        if (d >= MOVIDA) r = pa.rota ? { pontos: pa.rota, quedas: pa.quedas || [] } : rotaDoArrasto(nome, ax, ay, pa.x, pa.y);
+        pl = polilinha(r ? r.pontos : [[ax, ay, 0], [pa.x, pa.y, 0]], ax, ay, pa.x, pa.y);
+        dur = pl.cum[pl.cum.length - 1] / v;
+        lista.push({ f0: pa.f, ax: ax, ay: ay, bx: pa.x, by: pa.y, d: d, dc: pl.cum[pl.cum.length - 1], dur: dur, f1: pa.f + dur * R.sample_hz, pts: pl.pts, cum: pl.cum, quedas: r ? r.quedas : [], fonte: r ? "caminho" : "reta" });
       });
       segs[nome] = lista;
     }
+    function recalculaTodas() { Object.keys(trilhas).forEach(recalcula); }
     function poeTrilha(nome, paradas, fsDoComando) {      // [{f, x, y}] com f >= t0, em ordem; `fsDoComando`: os quadros das paradas que um comando acabou de pôr (CR2)
       var antes = porComando[nome] || {}, pc = {};
       if (fsDoComando) paradas.forEach(function (pa) { if (fsDoComando.indexOf(pa.f) >= 0 || antes[pa.f]) pc[pa.f] = true; });
@@ -93,6 +139,7 @@
     function editavel() { return reescrever.ativo && (!reescrever.sua || (!playing && Math.floor(pos) >= t0 && Math.floor(pos) < cur.frames - 1)); }
     function quadroDoArrasto() { return reescrever.sua ? Math.floor(pos) : t0; }
     function poeParadaEm(nome, g, f) {
+      if (Cam.estado === "nao") pedeCaminhos();      // o primeiro arrasto (ou seta) pede o grafo do mapa; até ele chegar a peça anda em linha reta
       var antes = (trilhas[nome] || []).filter(function (pa) { return pa.f < f; });
       poeTrilha(nome, antes.concat([{ f: f, x: g.x, y: g.y }]));
     }
@@ -127,8 +174,7 @@
       if (vendoReal() || !reescrever.sua || !editada(nome)) return null;
       var q = trecho(nome, pos);
       if (q.antes) return null;
-      var sg = segs[nome][q.k];
-      return Math.atan2(sg.by - sg.ay, sg.bx - sg.ax) * 180 / Math.PI;
+      return naReta(segs[nome][q.k], pos).rumo;      // para onde olha o trecho da polilinha em que ela está
     };
     // quem foi editado não morre na sua versão: a morte do real só aparece no fantasma (a de antes de ele partir fica: até lá ele é o real)
     reescrever.semAMorte = function (e) { return !vendoReal() && e.type === "kill" && e.f > partida(e.victim) && editada(e.victim); };
@@ -237,11 +283,12 @@
         var o = origem[nome];
         if (!o || !editada(nome)) return;
         segs[nome].forEach(function (sg, k) {
-          var ax = mx(sg.ax), ay = my(sg.ay), bx = mx(sg.bx), by = my(sg.by);
+          var ax = mx(sg.ax), ay = my(sg.ay);
           [[contorno, 5.2], [tinta, 2.4]].forEach(function (par) {
             c.strokeStyle = par[0]; c.lineWidth = par[1];
-            c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke();
+            c.beginPath(); c.moveTo(ax, ay); for (var j = 1; j < sg.pts.length; j++) c.lineTo(mx(sg.pts[j][0]), my(sg.pts[j][1])); c.stroke();
           });
+          sg.quedas.forEach(function (qd) { MapCore.rotulo("↓", mx(qd[0]), my(qd[1]), { cor: tinta, prioridade: 3, dy: 0 }); });      // a queda de verdade (a regra da prancheta: degrau não marca)
           if (k > 0) return;      // o losango marca onde a sua versão começa: onde a peça deixa o real (em t0, para quem foi arrastado)
           c.beginPath(); c.moveTo(ax, ay - 6.5); c.lineTo(ax + 6.5, ay); c.lineTo(ax, ay + 6.5); c.lineTo(ax - 6.5, ay); c.closePath();
           c.fillStyle = tinta; c.strokeStyle = contorno; c.lineWidth = 2; c.fill(); c.stroke();
@@ -784,7 +831,7 @@
       return {
         andar: LEVELS.length > 1 ? activeLevel(Math.floor(pos)) : 0, area: LEVELS.length > 1 ? [0, 1].map(function (i) { return areaDoAndar(i); }) : null,
         ver: reescrever.ver, vendoReal: vendoReal(), rotuloVer: altRel.textContent,
-        ativo: reescrever.ativo, sua: reescrever.sua, fantasma: reescrever.fantasma, instante: t0, quadro: pos,
+        ativo: reescrever.ativo, sua: reescrever.sua, caminhos: Cam.estado, fantasma: reescrever.fantasma, instante: t0, quadro: pos,
         fantasmas: reescrever.ativo && reescrever.sua ? fantasmasAgora().map(function (g) { return { nome: g.it.p.name, vivo: g.vivo, x: g.sp[0], y: g.sp[1] }; }) : [],
         esmaecidas: reescrever.ativo ? pecas.filter(function (it) { return editada(it.p.name) && reescrever.esmaecida(it.p.name); }).map(function (it) { return it.p.name; }) : [],
         soNoReal: reescrever.ativo ? [].concat(cur.nades, cur.smokes, cur.fires, cur.pops || []).filter(function (it) { return reescrever.soNoReal(it); }).length : 0, relogio: relogioNo(t0), selecionada: reescrever.sel,
@@ -794,8 +841,8 @@
           var ag = e && editada(it.p.name) ? reescrever.posicaoEditada(it.p.name) : null;
           return { nome: it.p.name, nivel: andarDaPeca(it.p.name), tela: telaDa(it.p.name), lado: it.p.side, editavel: it.vivo, editada: editada(it.p.name), x: e ? e.x : (o ? o.x : null), y: e ? e.y : (o ? o.y : null),
                    x0: o ? o.x : null, y0: o ? o.y : null, agora: ag, velocidade: it.vivo ? velocidadeDe(it.p.name) : null,
-                   trilha: reescrever.trilha.de(it.p.name), partida: editada(it.p.name) ? partida(it.p.name) : null,
-                   trechos: segs[it.p.name] ? segs[it.p.name].map(function (sg) { return { f0: sg.f0, f1: sg.f1, ax: sg.ax, ay: sg.ay, bx: sg.bx, by: sg.by, d: sg.d, dur: sg.dur }; }) : [] };
+                   trilha: reescrever.trilha.de(it.p.name).map(function (pa) { var o = { f: pa.f, x: pa.x, y: pa.y }; if (pa.modo) o.modo = pa.modo; return o; }), partida: editada(it.p.name) ? partida(it.p.name) : null,
+                   trechos: segs[it.p.name] ? segs[it.p.name].map(function (sg) { return { f0: sg.f0, f1: sg.f1, ax: sg.ax, ay: sg.ay, bx: sg.bx, by: sg.by, d: sg.d, dur: sg.dur, dc: sg.dc, fonte: sg.fonte, pts: sg.pts.map(function (q) { return [q[0], q[1]]; }), quedas: sg.quedas }; }) : [] };
         })
       };
     };
@@ -805,7 +852,7 @@
     // o que a granada (11-reescrever-granada.js) precisa do núcleo
     reescrever.nucleo = {
       t0: function () { return t0; }, pecas: function () { return pecas; }, editada: editada, relogioNo: relogioNo, formata: formata, novo: novo, botao: botao,
-      atualizaBanco: atualizaBanco, algumaMudanca: algumaMudanca, velocidadeDe: velocidadeDe, andarDaPeca: andarDaPeca, atualizaMudou: atualizaMudou,
+      atualizaBanco: atualizaBanco, algumaMudanca: algumaMudanca, velocidadeDe: velocidadeDe, caminhos: reescrever.caminhos, andarDaPeca: andarDaPeca, atualizaMudou: atualizaMudou,
       posicaoNoQuadro: function (nome, f) { if (segs[nome] && segs[nome].length) { var q = trecho(nome, f); return { x: q.x, y: q.y }; } var r = realEm(nome, f); return { x: r[0], y: r[1] }; }, doPonteiro: doPonteiro, aGameUnits: aGameUnits, matrizDaVista: matrizDaVista, tracejado: tracejado
     };
 

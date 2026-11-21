@@ -41,20 +41,15 @@
   function cmdAreaDoAlvo(alvo) { return alvo.tipo === "area" ? alvo.nome : (Tempos.areaDoTexto[alvo.lugar] || null); }
   /** PC2 (decisão 70): o caminho pelo mapa (`comandos/caminho.js`), quando o mundo o entrega (`W.caminhos()` = o módulo do mapa já criado, ou null). A altura de cada ponta vem do dado: o ponto do Pedro,
       a área da demo ou, nos mapas de dois andares, o chão do andar sob (x, y). null = sem caminho (a linha reta, como antes). */
-  function cmdZDe(C, x, y, nivel, chave, area) {
-    var z = chave ? C.zPonto(chave) : null;
-    if (z === null && area) z = C.zArea(area);
-    if (z === null && C.doisAndares) z = C.zDoAndar(x, y, nivel === 0);
-    return z;
-  }
   function cmdCaminhoAte(ini, x, y, nivel, chave, area, z) {
     var C = W.caminhos ? W.caminhos() : null;
-    if (!C || Math.hypot(x - ini.x, y - ini.y) < SEM_CAMINHO_ATE_U) return null;      // já está lá (um "segura X" com a peça em X): nada de ir ao nó vizinho e voltar
-    return C.caminho([ini.x, ini.y, cmdZDe(C, ini.x, ini.y, ini.nivel || 0, ini.chave, ini.area)], [x, y, z != null ? z : cmdZDe(C, x, y, nivel, chave, area)], true);
+    if (!C) return null;      // (menos de uma célula, 64 u, não busca caminho: a peça já está lá, e um "segura X" com ela em X não vai ao nó vizinho e volta)
+    return C.entre({ x: ini.x, y: ini.y, nivel: ini.nivel || 0, chave: ini.chave, area: ini.area }, { x: x, y: y, nivel: nivel, chave: chave, area: area, z: z });
   }
-  var EPS_VIA = 0.001, SEM_CAMINHO_ATE_U = 64, MAX_PONTOS_DO_CAMINHO = 80;      // o servidor do grupo recusa operação acima de 8 KB (notas/seguranca/grupos.md): 80 pontos de ~70 bytes cabem      // uma célula do grafo: abaixo disso o caminho não diz nada que a reta não diga
+  var EPS_VIA = 0.001, MAX_PONTOS_DO_CAMINHO = 80;      // o servidor do grupo recusa operação acima de 8 KB (notas/seguranca/grupos.md): 80 pontos de ~70 bytes cabem      // uma célula do grafo: abaixo disso o caminho não diz nada que a reta não diga
   /** Os pontos de DENTRO do caminho (sem a ponta de partida nem a de chegada), com o horário de cada um: a peça anda a velocidade constante de `t0` a `chega`, e a linha reta entre dois deles é o trecho que a busca provou livre. */
   function cmdVias(cam, t0, chega, modo, ac) {
+    if (W.semVias) return [];      // o Reescrever (PC3) guarda só as paradas: a polilinha vem em `tracos` e é ele quem anda por ela
     var p = cam.pontos, tot = cam.comprimento, out = [], acum = 0, k;
     for (k = 1; k < p.length - 1; k++) {
       var dd = Math.sqrt(Math.pow(p[k][0] - p[k - 1][0], 2) + Math.pow(p[k][1] - p[k - 1][1], 2) + Math.pow(p[k][2] - p[k - 1][2], 2));
@@ -181,6 +176,11 @@
         if (!perto && (ac.gr_decisao !== "levar" || outroAndar)) { pergunta = pergunta || Object.assign({ tipo: "longe" }, base); return; }
         var vel = cmdVelocidadeDoPiso(pid, "correndo"), livre = Math.max(livreEm[pid] || 0, W.livreDesde ? W.livreDesde(pid) : 0), tSai = t0, inicio = t0 - rota0.d / vel;      // `livreDesde`: o Reescrever (CR3) não deixa a peça partir antes do instante
         var iniS = posicaoEm(pid, Math.max(inicio, 0)) || ini, rotaS = ateASaida(iniS), dur = rotaS.d / vel;
+        // onde a peça está ao PARTIR depende de quando ela parte, que depende do tamanho da corrida: se ela se mexe (no Reescrever, quem anda no real), refaz a conta com o ponto de partida novo (até 3 vezes; parada, não muda nada)
+        for (var volta = 0; volta < 3 && Math.abs(tSai - dur - inicio) > 0.02; volta++) {
+          inicio = tSai - dur;
+          iniS = posicaoEm(pid, Math.max(inicio, 0)) || ini; rotaS = ateASaida(iniS); dur = rotaS.d / vel;
+        }
         inicio = tSai - dur;
         if (inicio < livre - EPS) {                       // não dá tempo de chegar ao ponto do arremesso até o horário pedido
           var iniL = trilha[pid] ? posicaoEm(pid, livre) : null;      // a corrida parte de onde a peça está ao ficar livre (o fim do comando anterior), não de onde estaria no `inicio` de antes
@@ -196,7 +196,7 @@
         ops.push(["cria_granada", { granada: novoId(), arma: ac.granada, passo: passos[marcoQueContem(tSai)].passo, nivel: nivelO, origem: [ox, oy],
                                     destino: g.r.destino.slice(0, 2), arremesso: g.r, t: Math.round(tSai * 100) / 100, jogador: pid }]);
         granadas[ac.indice] = { r: g.r, i: i + 1, n: busca.grupos.length, lado: lado, onde: base.onde, tSai: tSai, tCai: g.voo ? tSai + g.r.voo_s : null, levar: dur > 0.3 ? (rotaS.cam ? { chega: tSai, via: "caminho" } : { chega: tSai }) : null, quem: nome };
-        if (W.aoLancar) W.aoLancar({ acao: ac.indice, pid: pid, arma: ac.granada, r: g.r, i: i + 1, n: busca.grupos.length, lado: lado, onde: base.onde, tSai: Math.round(tSai * 100) / 100, tCai: g.voo ? tSai + g.r.voo_s : null, levar: dur > 0.3, origem: [ox, oy] });      // o Reescrever (CR3) troca uma granada real por este arremesso
+        if (W.aoLancar) W.aoLancar({ acao: ac.indice, pid: pid, arma: ac.granada, r: g.r, i: i + 1, n: busca.grupos.length, lado: lado, onde: base.onde, tSai: Math.round(tSai * 100) / 100, tCai: g.voo ? tSai + g.r.voo_s : null, levar: dur > 0.3, via: rotaS.cam ? "caminho" : undefined, origem: [ox, oy] });      // o Reescrever (CR3) troca uma granada real por este arremesso
         anota(ac, pid, t0, tSai);
         return;
       }
@@ -228,6 +228,7 @@
         // mover e segurar: andar até o ponto (segurar é chegar e ficar)
         var modo = ac.modo || "correndo", nivel = cmdNivel(ac.alvo), chega, info = null;
         var real = cmdTempoReal(ini, ac.alvo, modo), cam = cmdCaminhoAte(ini, ac.alvo.x, ac.alvo.y, nivel, cmdChaveDoAlvo(ac.alvo), cmdAreaDoAlvo(ac.alvo));
+        if (cam && W.recusaTrocaDeAndar && nivel !== (ini.nivel || 0)) cam = null;      // o Reescrever (PC3) ainda não troca a peça de andar: a pergunta da chegada, como antes
         if (real) {
           chega = Math.round((t0 + real.mediana) * 100) / 100;
           info = { tipo: "real", fonte: real.fonte, t: chega, t25: t0 + real.p25, t75: t0 + real.p75, casos: real.casos, partidas: real.partidas, duracao: real.mediana };

@@ -63,6 +63,9 @@
         ctx.jogadores.forEach(function (j) { var q = N.posicaoNoQuadro(j.nick, f); o.pecas[j.nick] = { x: q.x, y: q.y, nivel: N.andarDaPeca(j.nick) }; });
         return o;
       },
+      caminhos: function () { return N.caminhos ? N.caminhos.mod() : null; },      // PC3: a busca do caminho (carregada no primeiro arrasto ou comando); sem ela a peça anda em linha reta
+      semVias: true,      // as paradas da trilha são só os destinos: a polilinha vem em `plano.tracos` e é o núcleo que anda por ela
+      recusaTrocaDeAndar: true,      // o Reescrever ainda não troca a peça de andar (cartão PC3b): a pergunta da chegada, como antes
       baseReal: function () { return null; }, cortaReal: function () { return []; }, ancoraReal: function () { return []; }, novoId: function () { return "c" + (++seq); },
       marcoQueContem: function () { return 0; }, agora: function () { return ctx.real.t0_s; },
       aoAnotar: function (i, pid, t0, fim) { fins[i] = Math.max(fins[i] === undefined ? -Infinity : fins[i], fim); }
@@ -95,7 +98,7 @@
       if (ac.tipo === "segurar" && ac.fim) chave = "linha_segurar_ate";
       var texto = t(chave, v), ch = estado.plano && estado.plano.chegadas[ac.indice];
       if (estado.plano && estado.plano.cortados[ac.indice]) texto += " · " + t("cortado_por", { n: estado.plano.cortados[ac.indice] });
-      else if (ch) texto += " · " + t("cmd_chega", { h: mundo.doRelogio(ch.t) });
+      else if (ch) texto += " · " + t(ch.fonte === "caminho" ? "cmd_chega_caminho" : "cmd_chega", { h: mundo.doRelogio(ch.t) });
       var gr = detalheDaGranada(ac);
       return gr ? texto + " · " + gr : texto;
     }
@@ -111,7 +114,7 @@
       var b = G.biblioteca().dados, times = b && b.partidas_times && b.partidas_times[g.r.partida];
       var v = { i: g.i, n: g.n, lado: mundo.ladoEscrito(g.lado), partida: times || g.r.partida, round: g.r.round, onde: g.onde, h: mundo.doRelogio(g.tSai), hc: g.tCai == null ? "" : mundo.doRelogio(g.tCai) };
       var s = t(g.tCai == null ? "granada_real_sem_voo" : "granada_real", v);
-      return g.levar ? s + "; " + t("granada_levar", { quem: nickDe(g.quem), h: mundo.doRelogio(g.levar.chega) }) : s;
+      return g.levar ? s + "; " + t(g.levar.via === "caminho" ? "cmd_granada_levar_caminho" : "granada_levar", { quem: nickDe(g.quem), h: mundo.doRelogio(g.levar.chega) }) : s;
     }
 
     /* ---------- a leitura, o plano e os vereditos do round real ---------- */
@@ -124,11 +127,13 @@
       recalcula(); desenha();
       if (no_cartao) foca(); else mostra();
     }
+    function aoCaminhos() { if (!estado.leitura) { desenha(); return; } recalcula(); desenha(); }      // o grafo chegou (ou falhou): o cartão refaz a conta, com o caminho (ou, se falhou, em linha reta com o aviso)
     function recalcula() {
       var l = estado.leitura; estado.plano = null; estado.vereds = []; estado.grv = []; estado.grPend = null; estado.escolhidas = {}; fins = {}; lancs = [];
       if (!l) return;
       var bib = G.biblioteca(); cfg.biblioteca = bib.estado === "pronta" ? bib.dados : null;
       if (temGranada() && pronta()) G.pede(aoBiblioteca);      // só uma frase com granada, já completa (sem pergunta aberta), pede a biblioteca (arquivo grande): abrir a seção ou digitar não a traz
+      if (pronta() && N.caminhos && N.caminhos.estado() === "nao" && l.acoes.some(function (a) { return a.tipo === "mover" || a.tipo === "segurar" || a.tipo === "lancar"; })) N.caminhos.pede(aoCaminhos);      // o grafo do mapa só chega no primeiro comando que anda (PC3)
       if (pronta()) estado.plano = plano.plano(l);
       var p = estado.plano;      // o horário que o plano calculou ("depois", "junto", "agora" depois de outro comando) entra no veredito como se estivesse escrito
       var copia = { acoes: l.acoes.map(function (ac) {
@@ -180,7 +185,7 @@
     function pode() {
       var p = estado.plano;
       return !!(P.editando() && pronta() && p && !p.falta && !p.pergunta && !p.espera && !p.problemas.length && p.ops.length && estado.vereds.length && estado.vereds.every(function (v) { return v.aplica; })
-        && !estado.grPend && estado.grv.every(function (v) { return v.aplica; }) && lancs.every(function (x) { return !x.sem; }));
+        && !estado.grPend && estado.grv.every(function (v) { return v.aplica; }) && lancs.every(function (x) { return !x.sem; }) && !(N.caminhos && N.caminhos.estado() === "carregando"));
     }
 
     /* ---------- o desenho ---------- */
@@ -336,7 +341,7 @@
       } else if (estado.plano && estado.plano.pergunta && todosOk()) {      // a saída do arremesso é longe, ou a peça só chega depois da hora: os botões da C4, sem "pôr a granada sem arremesso real" (isso é só da prancheta)
         var q = estado.plano.pergunta, tarde = q.tipo === "tarde", ac = estado.leitura.acoes[q.acao], quem1 = nickDe(q.quem);
         var qv = { quem: quem1, s: q.s, d: q.d, i: q.i, n: q.n, onde: q.onde, h: q.h };
-        var texto = fmt(TX[tarde ? "cmd_gr_tarde" : "cmd_gr_longe"], qv), bq = el("div", "rw-cmd-pergunta", null, { role: "group", "aria-label": texto, "data-codigo": "gr_" + q.tipo }), oq = el("div", "rw-cmd-opcoes");
+        var texto = fmt(TX[tarde ? (q.via === "caminho" ? "cmd_gr_tarde_caminho" : "cmd_gr_tarde") : "cmd_gr_longe"], qv), bq = el("div", "rw-cmd-pergunta", null, { role: "group", "aria-label": texto, "data-codigo": "gr_" + q.tipo }), oq = el("div", "rw-cmd-opcoes");
         bq.appendChild(el("p", "rw-cmd-pergunta-texto", texto));
         var opcao = function (rotulo, aoClicar) { var b = el("button", "rw-btn rw-cmd-opcao", rotulo, { type: "button" }); b.addEventListener("click", function () { aoClicar(); estado.msg = null; recalcula(); desenha(); foca(); }); oq.appendChild(b); };      // (var, não função em bloco: o site é ES5)
         if (tarde) opcao(t("opcao_jogar_as", { h: q.h }), function () { ac.gr_tarde_ok = true; });
@@ -356,6 +361,9 @@
         if (be === "erro") cartao.appendChild(el("p", "rw-cmd-erro", TX.erro, { role: "alert", id: "rw-cmd-gr-erro" }));
         else if (be === "carregando" || be === "nao") cartao.appendChild(el("p", "rw-cmd-aviso", t("ui_carregando_granadas"), { role: "status", id: "rw-cmd-gr-carregando" }));
       }
+      var cs = N.caminhos && N.caminhos.estado();
+      if (pronta() && cs === "carregando") cartao.appendChild(el("p", "rw-cmd-aviso", TX.cmd_carregando_caminhos, { role: "status", id: "rw-cmd-carregando-caminhos" }));
+      else if (pronta() && cs === "erro") cartao.appendChild(el("p", "rw-cmd-aviso", TX.cmd_caminhos_falhou, { id: "rw-cmd-sem-caminhos" }));
       if (estado.msg) cartao.appendChild(el("p", "rw-cmd-aviso", estado.msg, { role: "status" }));
       if (estado.msg === TX.cmd_aplicado) cartao.appendChild(botaoVerMapa());
       botoes();
@@ -372,8 +380,14 @@
     }
     // o plano vira paradas da trilha: cada trecho do caminho parte do instante em que a peça estava no ponto anterior (a espera "fica até H" é só o intervalo entre duas paradas)
     function paradasDe(op) {
-      var pts = op[1].pontos.slice().sort(function (a, b) { return a.t - b.t; }), out = [];
-      for (var k = 1; k < pts.length; k++) if (Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y) > 0.5) { var pa = { f: pts[k - 1].t * hz, x: pts[k].x, y: pts[k].y }; if (pts[k].modo && pts[k].modo !== "correndo") pa.modo = pts[k].modo; out.push(pa); }
+      var pts = op[1].pontos.slice().sort(function (a, b) { return a.t - b.t; }), out = [], tracos = (estado.plano.tracos || []).filter(function (t) { return t.peca === op[1].peca; });
+      for (var k = 1; k < pts.length; k++) if (Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y) > 0.5) {
+        var pa = { f: pts[k - 1].t * hz, x: pts[k].x, y: pts[k].y };
+        if (pts[k].modo && pts[k].modo !== "correndo") pa.modo = pts[k].modo;
+        var tr = tracos.filter(function (t) { var u = t.pontos[t.pontos.length - 1]; return Math.hypot(u[0] - pa.x, u[1] - pa.y) < 0.5; })[0];      // o caminho que o plano calculou até este destino (PC3): a peça anda por ele
+        if (tr) { pa.rota = tr.pontos; pa.quedas = tr.quedas; tracos.splice(tracos.indexOf(tr), 1); }
+        out.push(pa);
+      }
       return out;
     }
     // a causa certa de o Aplicar não valer: o round acabou antes da partida do comando, ou a peça já está lá (menos de 8 u); senão a mensagem geral
@@ -415,7 +429,7 @@
         estado.msg = porQueNao(falhou, novas[falhou]); desenha(); mostra(); return;
       }
       trocas.forEach(function (tr) {      // cada granada trocada: o arremesso real sai da mão na hora do comando (ou na da chegada), do lugar de saída dele
-        G.poeTroca(tr.real.n, tr.x.r, Math.round(tr.x.tSai * hz), tr.x.origem, { i: tr.x.i, total: tr.x.n, onde: tr.ac.alvo ? mundo.nomeDoAlvo(tr.ac.alvo) : "", levar: !!tr.x.levar });
+        G.poeTroca(tr.real.n, tr.x.r, Math.round(tr.x.tSai * hz), tr.x.origem, { i: tr.x.i, total: tr.x.n, onde: tr.ac.alvo ? mundo.nomeDoAlvo(tr.ac.alvo) : "", levar: !!tr.x.levar, via: tr.x.via });
       });
       var resumo = estado.leitura.acoes.filter(function (ac) { return ac.tipo !== "lancar"; }).map(linha).join("; ");      // a granada tem a sua linha ("troca a smoke das 1:12 ..."), dita pela troca
       C.empurra(foto, resumo ? fmt(TX.cmd_mudou, { linha: resumo }) : null, trocasAntes);

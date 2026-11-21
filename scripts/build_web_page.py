@@ -273,6 +273,12 @@ def comandos_do_mapa(mapa: str) -> dict | None:
     return arquivos_do_mapa(mapa)
 
 
+def caminhos_do_mapa(mapa: str) -> dict | None:
+    """Os arquivos do caminho pelo mapa (PC3): o módulo da busca e o grafo do mapa, relativos à página; o Reescrever só os pede no primeiro arrasto ou comando. None se o mapa não tem grafo."""
+    from scripts.build_caminhos import ARQUIVO_DO_MODULO, arquivo_dos_caminhos, arquivo_no_site
+    return {"modulo": ARQUIVO_DO_MODULO, "arquivo": arquivo_no_site(mapa)} if mapa and arquivo_dos_caminhos(mapa).exists() else None
+
+
 def _lugares_do_reescrever(base: Path, match_id: str) -> dict | None:
     """Os nomes que "O que mudou" escreve para um ponto do mapa, pela regra da C3: o ponto do Pedro a até `raio` u, senão o nome legível do jogo da área (o mesmo do botão Lugares,
     "Palace Alley"). A página traz só o que a regra usa: os pontos (x, y, nome) e, das áreas, o texto desenhado no mapa -> o nome legível. None sem contexto (o texto cai em "o ponto marcado")."""
@@ -314,6 +320,7 @@ def dados_da_pagina(match_id: str, base: Path | None = None, repo: str | None = 
                                          "modos": {a: {m: VELOCIDADE_U_S[(a, m)] for m in ("correndo", "andando", "agachado")} for a in ("AWP", "rifle")}},   # `modos`: "anda" e "agacha" por comando (CR2)
                           "smoke_s": DURACAO_SMOKE_S,
                           "biblioteca": biblioteca_do_mapa(_le_json(base / "match_meta.json").get("map_name") or ""),
+                          "caminhos": caminhos_do_mapa(_le_json(base / "match_meta.json").get("map_name") or ""),
                           "comandos": comandos_do_mapa(_le_json(base / "match_meta.json").get("map_name") or "")},   # a mesma conta da prancheta (decisão 43); o arquivo das alternativas da troca de granada (R4)
             # "Quanto cada round pesou" (aba Placar): só texto, pronto; a barra o JS lê da curva do payload
             # o Round swing (RS2): a coluna da tabela de jogadores e a linha do Perfil, só texto pronto; só os jogadores desta partida

@@ -159,4 +159,11 @@ TEXTOS_DO_MODO = {
     "cmd_mudou": "Comando: {linha}",
     "cmd_quem": "{nick} ({lado} {num})",
     "cmd_chega": "chega às {h} (linha reta, velocidade medida)",
+    "cmd_chega_caminho": "chega às {h} (pelo caminho, velocidade medida)",
+    "cmd_granada_levar_caminho": "antes disso o {quem} corre até o ponto de saída, chegando às {h} (pelo caminho, velocidade medida)",
+    "cmd_gr_tarde_caminho": "{quem} só chega ao lugar de saída {i} de {n} ({onde}) por volta das {h} (pelo caminho, velocidade medida). Jogar às {h}?",
+    "mudou_troca_cmd_levar_caminho": "Antes disso, {nome} corre até o lugar de saída, chegando às {saida} (pelo caminho, velocidade medida).",
+    "cmd_carregando_caminhos": "Carregando os caminhos do mapa…",
+    "cmd_caminhos_falhou": "Os caminhos do mapa não carregaram: os tempos abaixo são em linha reta, na velocidade medida. Recarregue a página para tentar de novo.",
+    "credito_caminhos": "Caminhos derivados dos arquivos de navegação do CS2 (Valve), uso não comercial.",
 }

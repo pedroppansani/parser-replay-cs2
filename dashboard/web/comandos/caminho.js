@@ -8,7 +8,7 @@
    `CaminhoDosMapas.cria(dados).caminho([x, y, z|null], [x, y, z|null], fio)` devolve {pontos, comprimento (u), fonte: "corpus" | "malha" | "mista", nos (os índices dos nós da rota), quedas (um [x, y, z] por queda: ligação que só existe num sentido e desce mais que um degrau (18 u), ou descida acima de 64 u; quedas seguidas viram uma só)} ou null. */
 (function (global) {
   "use strict";
-  var PENALIDADE = 1.25, RAIO_CELULA = 120, RAIO_AREA = 200, PESO_Z = 0.7, PASSO_FIO = 16, QUEDA = 64, DEGRAU = 18, JANELA_FIO = 16, JANELA_ENTRE_ANDARES = 48, DZ_ENTRE_ANDARES = 150;
+  var PENALIDADE = 1.25, RAIO_CELULA = 120, RAIO_AREA = 200, PESO_Z = 0.7, PASSO_FIO = 16, QUEDA = 64, DEGRAU = 18, SEM_CAMINHO_ATE = 64, JANELA_FIO = 16, JANELA_ENTRE_ANDARES = 48, DZ_ENTRE_ANDARES = 150;
 
   function cria(d) {
     var nc = d.nc, na = d.na, n = nc + na, px = new Float64Array(n), py = new Float64Array(n), pz = new Float64Array(n), split = d.andar_z === undefined ? null : d.andar_z;
@@ -173,7 +173,20 @@
       for (var j = 0; j < l.length; j++) if ((pz[nc + l[j]] >= split) === acima && contem(l[j], x, y)) { melhor = pz[nc + l[j]]; break; }
       return melhor;
     }
-    return { caminho: caminho, noDoPonto: noDoPonto, nos: n, celulas: nc, areas: na, zPonto: zPonto, zArea: zArea, zDoAndar: zDoAndar, doisAndares: split !== null };
+    /** A mesma conta para quem anda (o plano da prancheta e do Reescrever, e o arrasto do Reescrever): `a` e `b` são {x, y, nivel, chave, area, z}; a altura de cada ponta vem do `z` dado, do ponto do Pedro (`chave`), da área da demo ou,
+        nos mapas de dois andares, do chão do andar sob (x, y); menos que `SEM_CAMINHO_ATE` u de distância não busca caminho (já está lá). null = sem caminho (a linha reta). */
+    function altura(p) {
+      if (p.z !== undefined && p.z !== null) return p.z;
+      var z = p.chave ? zPonto(p.chave) : null;
+      if (z === null && p.area) z = zArea(p.area);
+      if (z === null && split !== null) z = zDoAndar(p.x, p.y, (p.nivel || 0) === 0);
+      return z;
+    }
+    function entre(a, b) {
+      if (Math.hypot(b.x - a.x, b.y - a.y) < SEM_CAMINHO_ATE) return null;
+      return caminho([a.x, a.y, altura(a)], [b.x, b.y, altura(b)], true);
+    }
+    return { caminho: caminho, entre: entre, noDoPonto: noDoPonto, nos: n, celulas: nc, areas: na, zPonto: zPonto, zArea: zArea, zDoAndar: zDoAndar, doisAndares: split !== null, andarZ: split };
   }
 
   global.CaminhoDosMapas = { cria: cria };
