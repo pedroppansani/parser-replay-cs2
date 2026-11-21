@@ -252,7 +252,7 @@ def test_levar_ate_la_e_desfazer_volta_exatamente_ao_estado_de_antes(navegador, 
         antes = _foto(pg)
         _escreve(pg, "FalleN joga smoke no janelão aos 0:57")
         _espera_biblioteca(pg)
-        assert "FalleN (CT 2) está a cerca de 3 s correndo (663 u) do lugar de saída 1 de 3 (Snipers Nest). O que fazer?" in _cartao(pg)      # o lugar de saída é longe da peça
+        assert "FalleN (CT 2) está a cerca de 6 s correndo (1281 u) do lugar de saída 1 de 3 (Snipers Nest). O que fazer?" in _cartao(pg)      # o lugar de saída é longe da peça (PC3: a distância é a do caminho; antes, 3 s e 663 u na reta)
         assert pg.locator("#rw-cmd-cartao [data-codigo='gr_longe'] button").all_inner_texts() == ["Levar o FalleN até lá", "Usar outro arremesso"]      # sem "pôr a granada sem arremesso real"
         assert pg.is_disabled("#rw-cmd-aplicar")
         _opcao(pg, "Levar o FalleN até lá")
@@ -276,13 +276,13 @@ def test_a_chegada_tardia_pergunta_jogar_as_h_e_a_granada_sai_nessa_hora(navegad
         _escreve(pg, "FalleN joga smoke no janelão aos 1:19")                    # 1 s depois do instante: ele não chega ao lugar de saída a tempo
         _espera_biblioteca(pg)
         _opcao(pg, "Levar o FalleN até lá")
-        assert "FalleN (CT 2) só chega ao lugar de saída 1 de 3 (Snipers Nest) não antes de 1:12 (estimado: linha reta). Jogar às 1:12?" in _cartao(pg)
-        assert pg.locator("#rw-cmd-cartao [data-codigo='gr_tarde'] button").all_inner_texts() == ["Jogar às 1:12", "Usar outro arremesso"]
+        assert "FalleN (CT 2) só chega ao lugar de saída 1 de 3 (Snipers Nest) por volta das 1:09 (pelo caminho, velocidade medida). Jogar às 1:09?" in _cartao(pg)      # PC3: pelo caminho (antes, "não antes de 1:12 (estimado: linha reta)")
+        assert pg.locator("#rw-cmd-cartao [data-codigo='gr_tarde'] button").all_inner_texts() == ["Jogar às 1:09", "Usar outro arremesso"]
         assert pg.is_disabled("#rw-cmd-aplicar")
-        _opcao(pg, "Jogar às 1:12")
+        _opcao(pg, "Jogar às 1:09")
         _aplica(pg)
         t = _estado(pg)["trocas"]["trocas"][0]
-        assert 168 <= t["sai"] <= 172 and "FalleN troca a smoke das 0:57" in pg.inner_text("#rw-mudou") and " às 1:12 (lugar de saída 1 de 3" in pg.inner_text("#rw-mudou")      # o relógio mostra 1:12 de 72,0 a 72,99 s que faltam: os quadros 168 a 172
+        assert 180 <= t["sai"] <= 184 and "FalleN troca a smoke das 0:57" in pg.inner_text("#rw-mudou") and " às 1:09 (lugar de saída 1 de 3" in pg.inner_text("#rw-mudou")      # o relógio mostra 1:09 de 69,0 a 69,99 s que faltam: os quadros 180 a 184 (antes, 1:12 e os quadros 168 a 172)
     finally:
         ctx.close()
 

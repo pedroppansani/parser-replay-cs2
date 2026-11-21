@@ -201,8 +201,8 @@ def test_so_a_prancheta_pede_o_grafo_e_o_build_so_entrega_o_dado(tmp_path):
     from scripts.build_web_page import build_html
     prancheta = build_prancheta("de_mirage", biblioteca_externa=True, plano_externo=True, leitor_externo=True)      # PC2: a prancheta pede o arquivo do mapa e o módulo (a aba Comandos os carrega), sem o grafo embutido
     assert "caminhos/de_mirage.js" in prancheta and "comandos/caminho.js" in prancheta and '"nc":' not in prancheta
-    html = build_html("match_43")      # o Reescrever só pede na PC3
-    assert "caminhos/" not in html and "caminho.js" not in html and "__recebeCaminhos" not in html
+    html = build_html("match_43")      # PC3: a página da partida só NOMEIA os arquivos (o Reescrever os pede no primeiro arrasto ou comando: tests/test_p3_reescrever_pelo_caminho.py), sem o grafo dentro
+    assert "caminhos/de_mirage.js" in html and "comandos/caminho.js" in html and '"nc":' not in html
     escritos = escreve(tmp_path)
     assert ARQUIVO_DO_MODULO in escritos and len([e for e in escritos if e.startswith("caminhos/")]) == len(MAPAS)
     texto = (tmp_path / "caminhos" / "de_mirage.js").read_text(encoding="utf-8")

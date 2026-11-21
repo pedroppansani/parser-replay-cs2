@@ -506,6 +506,18 @@ def test_o_jogador_ja_morto_na_pergunta_fica_como_botao_desligado_com_o_motivo(n
         ctx.close()
 
 
+def _comprimento_ate_o_meio(ini):
+    """O comprimento do caminho da busca (referência em Python) de `ini` ao ponto "Meio" da Mirage, na altura do ponto do Pedro."""
+    import json
+    from pathlib import Path
+    from scripts.caminhos.busca import Caminhos
+    from scripts.comandos_contexto import contexto
+    from scripts.pc0.exemplos import nos_por_nome
+    d = json.loads((Path(__file__).resolve().parents[1] / "data" / "caminhos" / "de_mirage.json").read_text(encoding="utf-8"))
+    meio = nos_por_nome(contexto("de_mirage", so_conferidos=True)["pontos"])["Meio"][0]
+    return Caminhos(d).caminho((ini[0], ini[1], None), (meio["x"], meio["y"], d["z_pontos"][meio["chave"]]))["comprimento"]
+
+
 def test_anda_e_agacha_usam_a_velocidade_propria_e_o_cartao_diz_o_jeito_certo(navegador, pagina_cmd):
     ctx, pg, _ = _abre_no_instante(navegador, pagina_cmd)
     try:
@@ -516,11 +528,13 @@ def test_anda_e_agacha_usam_a_velocidade_propria_e_o_cartao_diz_o_jeito_certo(na
             assert modo in _cartao(pg), (verbo, _cartao(pg))                                  # o cartão diz o jeito que a peça faz
             _aplica(pg)
             t = _pecas(pg)["ropz"]["trechos"][0]
-            durs[modo] = (t["d"], t["dur"])
+            durs[modo] = (t["d"], t["dur"], t["dc"], t["fonte"], (t["ax"], t["ay"]))
             pg.click("#rw-desfazer")
         v = {"correndo": 210.6, "andando": 111.8, "agachado": 90.4}                           # a velocidade medida do rifle (as constantes da C3)
-        for modo, (d, dur) in durs.items():
-            assert abs(dur - d / v[modo]) < 0.02, (modo, d, dur)
+        for modo, (d, dur, dc, fonte, ini) in durs.items():
+            assert fonte == "caminho" and dc > d, (modo, d, dc, fonte)                          # PC3: a peça anda pelo caminho, que é mais longo que a reta
+            assert abs(dur - dc / v[modo]) < 0.02, (modo, dc, dur)                              # o tempo é o comprimento do caminho na velocidade do jeito de andar
+            assert abs(dc - _comprimento_ate_o_meio(ini)) < 1.0, (modo, dc)                       # e o caminho é o da busca (a referência em Python)
     finally:
         ctx.close()
 
